@@ -34,7 +34,8 @@ async function start() {
     $("showReports").classList.remove("hidden");
     if (reportOnly) {
       $("reportsPanel").classList.remove("hidden");
-      await loadReports();
+      $("warehousePanel").classList.remove("hidden");
+      await Promise.all([loadReports(), loadWarehouseReadOnly()]);
       return;
     }
     $("closeCash").classList.remove("hidden");
@@ -345,6 +346,21 @@ async function refreshWarehouse() {
   const data = await api("/api/admin/warehouse");
   warehouseItems = data.products;
   renderWarehouse();
+}
+// Vista Resocontista: elenco del magazzino in sola lettura.
+async function loadWarehouseReadOnly() {
+  const panel = $("warehousePanel");
+  panel.textContent = "Caricamento magazzino...";
+  try {
+    const list = (await api("/api/admin/warehouse")).products;
+    const totalUnits = list.filter(p => p.active).reduce((s, p) => s + p.stock, 0);
+    panel.innerHTML = `<strong>Magazzino</strong><div class="muted warehouse-summary">${list.length} prodotti · ${totalUnits} unità totali (prodotti attivi)</div>` + (list.length
+      ? list.map(p => {
+          const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
+          return `<div class="report-row${p.active ? "" : " suspended"}"><span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span><span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span></div>`;
+        }).join("")
+      : "<p>Nessun prodotto in magazzino.</p>");
+  } catch (err) { panel.textContent = err.message; }
 }
 async function refreshPosProducts() {
   products = (await api("/api/products")).products;
