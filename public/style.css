@@ -46,11 +46,19 @@ button { cursor:pointer; }
 .admin-heading h3 { margin:0; }
 .admin-modal h4 { color:#00d2d3; margin:20px 0 10px; }
 .new-user-form { display:grid; grid-template-columns:1fr 1fr 150px auto; gap:8px; }
+.new-product-form { display:grid; grid-template-columns:1.1fr 1.4fr .8fr 1fr .9fr auto; gap:8px; }
+.new-product-form input { padding:8px; background:#1c2538; border:1px solid #2e3d59; color:#fff; border-radius:4px; min-width:0; }
+.warehouse-summary { margin:10px 0 6px; }
+.stock-form { display:flex; gap:6px; align-items:center; }
+.stock-form input { width:90px; padding:7px; background:#1c2538; border:1px solid #2e3d59; color:#fff; border-radius:4px; }
+.stock-badge { display:inline-block; min-width:34px; text-align:center; padding:2px 8px; border-radius:10px; background:#182030; border:1px solid #2e3d59; font-weight:bold; }
+.stock-badge.low { color:#ffb347; border-color:#ffb347; }
+.stock-badge.empty { color:#ff2a7a; border-color:#ff2a7a; }
 .admin-list { display:grid; gap:7px; }
 .admin-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px; background:#0f1521; border:1px solid #222d42; border-radius:5px; font-size:.85rem; }
 .admin-row button { white-space:nowrap; }
 .ranking-row { display:flex; justify-content:space-between; padding:5px 2px; border-bottom:1px solid #222d42; gap:10px; }
-@media(max-width:1000px) { .pos-container { flex-direction:column; } .sidebar-left,.sidebar-right { width:100%; } .main-center { min-height:360px; } .sidebar-right { min-height:430px; } .new-user-form { grid-template-columns:1fr; } }
+@media(max-width:1000px) { .pos-container { flex-direction:column; } .sidebar-left,.sidebar-right { width:100%; } .main-center { min-height:360px; } .sidebar-right { min-height:430px; } .new-user-form,.new-product-form { grid-template-columns:1fr; } .admin-row { flex-wrap:wrap; } }
 
 .report-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 2px; border-bottom:1px solid #222d42; }
 .report-row button { white-space:nowrap; }

@@ -52,6 +52,18 @@
         <button class="btn-action">Crea account</button>
       </form>
       <div id="adminUsers" class="admin-list"></div>
+      <h4>Magazzino</h4>
+      <form id="newProductForm" class="new-product-form">
+        <input id="newProductCode" placeholder="Codice / barcode" required maxlength="40" autocomplete="off">
+        <input id="newProductName" placeholder="Nome prodotto" required maxlength="60" autocomplete="off">
+        <input id="newProductPrice" type="number" step="0.01" min="0" placeholder="Prezzo €" required>
+        <input id="newProductCategory" list="productCategories" placeholder="Categoria" required maxlength="30" autocomplete="off">
+        <datalist id="productCategories"></datalist>
+        <input id="newProductStock" type="number" step="1" min="0" placeholder="Quantità iniziale" value="0">
+        <button class="btn-action">Crea prodotto</button>
+      </form>
+      <div id="warehouseSummary" class="muted warehouse-summary"></div>
+      <div id="warehouseList" class="admin-list"></div>
       <h4>Storico casse</h4>
       <div id="adminCashSessions" class="admin-list"></div>
     </div>

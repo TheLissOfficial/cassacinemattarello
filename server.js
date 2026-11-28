@@ -77,10 +77,13 @@ function loadProducts() {
   }
   return products;
 }
-const products = loadProducts();
-const productByCode = new Map();
-for (const p of products) {
-  if (!productByCode.has(p.code)) productByCode.set(p.code, p);
+// Catalogo in memoria, caricato dal database (tabella products) e aggiornato dopo ogni modifica.
+let products = [];
+let productByCode = new Map();
+async function refreshProductCache() {
+  const r = await pool.query("SELECT code,name,price,category FROM products ORDER BY id");
+  products = r.rows.map(p => ({ code: p.code, name: p.name, price: Number(p.price), category: p.category }));
+  productByCode = new Map(products.map(p => [p.code, p]));
 }
 
 async function initDb() {
@@ -135,7 +138,29 @@ async function initDb() {
     SELECT setval(pg_get_serial_sequence('cash_sessions','id'), GREATEST(COALESCE((SELECT MAX(id) FROM cash_sessions),1), (SELECT last_value FROM cash_sessions_id_seq)), (SELECT is_called FROM cash_sessions_id_seq) OR EXISTS (SELECT 1 FROM cash_sessions));
     CREATE INDEX IF NOT EXISTS idx_sale_items_product ON sale_items(product_code, product_name);
     CREATE INDEX IF NOT EXISTS idx_user_sessions_expiry ON user_sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS products (
+      id BIGSERIAL PRIMARY KEY,
+      code TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      price NUMERIC(12,2) NOT NULL CHECK (price >= 0),
+      category TEXT NOT NULL,
+      stock INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
+
+  // Prima installazione: importa il catalogo iniziale da prodotti.txt (scorte a 0).
+  const productCount = await pool.query("SELECT COUNT(*)::int AS n FROM products");
+  if (!productCount.rows[0].n) {
+    for (const p of loadProducts()) {
+      await pool.query(
+        "INSERT INTO products(code,name,price,category) VALUES($1,$2,$3,$4) ON CONFLICT (code) DO NOTHING",
+        [p.code, p.name, p.price, p.category]
+      );
+    }
+    console.log("Catalogo iniziale importato da prodotti.txt.");
+  }
+  await refreshProductCache();
 
   const username = (process.env.ADMIN_USERNAME || "").trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD || "";
@@ -366,6 +391,8 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
         "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent) VALUES($1,$2,$3,$4,$5,$6)",
         [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount]
       );
+      // Scala il magazzino (la vendita non viene mai bloccata: la cassa deve poter lavorare sempre).
+      if (item.code) await client.query("UPDATE products SET stock = stock - $2 WHERE code=$1", [item.code, item.quantity]);
     }
     await client.query("COMMIT");
     res.json({ ok: true, total, change: paymentMethod === "Contanti" ? Math.round((Number(cashReceived) - total + Number.EPSILON) * 100) / 100 : 0 });
@@ -443,15 +470,30 @@ app.get("/api/reports/:id/sales", auth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
+  const client = await pool.connect();
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Transazione non valida." });
     const reason = String(req.body.reason || "Annullata").trim().slice(0,200);
     const owner = req.user.role === "admin" ? "" : "AND user_id=$2";
-    const r = await pool.query("UPDATE sales SET voided_at=NOW(),voided_by=$2,void_reason=$3 WHERE id=$1 AND voided_at IS NULL " + owner + " RETURNING id", [id,req.user.id,reason]);
-    if (!r.rowCount) return res.status(404).json({ error: "Transazione non trovata, già annullata o non appartenente al tuo account." });
+    await client.query("BEGIN");
+    const r = await client.query("UPDATE sales SET voided_at=NOW(),voided_by=$2,void_reason=$3 WHERE id=$1 AND voided_at IS NULL " + owner + " RETURNING id", [id,req.user.id,reason]);
+    if (!r.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Transazione non trovata, già annullata o non appartenente al tuo account." });
+    }
+    // Una vendita annullata rimette in magazzino i prodotti venduti.
+    await client.query(`
+      UPDATE products p SET stock = p.stock + x.q
+      FROM (SELECT product_code, SUM(quantity)::int AS q FROM sale_items WHERE sale_id=$1 AND product_code IS NOT NULL GROUP BY product_code) x
+      WHERE p.code = x.product_code
+    `, [id]);
+    await client.query("COMMIT");
     res.json({ ok:true });
-  } catch (err) { next(err); }
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    next(err);
+  } finally { client.release(); }
 });
 app.get("/api/reports/:id.pdf", auth, async (req, res, next) => {
   try {
@@ -828,6 +870,57 @@ app.get("/api/admin/cash-sessions", auth, adminOnly, async (req, res, next) => {
       ORDER BY c.id DESC LIMIT 100
     `);
     res.json({ cashSessions: r.rows });
+  } catch (err) { next(err); }
+});
+
+// ---- Magazzino (solo amministratori) ----
+app.get("/api/admin/warehouse", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT code,name,price,category,stock FROM products ORDER BY category, name");
+    res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price) })) });
+  } catch (err) { next(err); }
+});
+
+app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next) => {
+  try {
+    const code = String(req.body.code || "").trim();
+    const name = String(req.body.name || "").trim();
+    const category = String(req.body.category || "").trim();
+    const price = Number(String(req.body.price ?? "").replace(",", "."));
+    const stock = req.body.stock === undefined || req.body.stock === "" ? 0 : Number(req.body.stock);
+    if (!/^[A-Za-z0-9._-]{1,40}$/.test(code)) return res.status(400).json({ error: "Codice: 1-40 caratteri tra lettere, numeri, punto, trattino o underscore." });
+    if (!name || name.length > 60) return res.status(400).json({ error: "Il nome è obbligatorio (max 60 caratteri)." });
+    if (!category || category.length > 30) return res.status(400).json({ error: "La categoria è obbligatoria (max 30 caratteri)." });
+    if (!Number.isFinite(price) || price < 0 || price > 10000) return res.status(400).json({ error: "Prezzo non valido." });
+    if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) return res.status(400).json({ error: "Quantità iniziale non valida." });
+    await pool.query(
+      "INSERT INTO products(code,name,price,category,stock) VALUES($1,$2,$3,$4,$5)",
+      [code, name, Math.round((price + Number.EPSILON) * 100) / 100, category, stock]
+    );
+    await refreshProductCache();
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "Esiste già un prodotto con questo codice." });
+    next(err);
+  }
+});
+
+app.post("/api/admin/warehouse/products/:code/stock", auth, adminOnly, async (req, res, next) => {
+  try {
+    const quantity = Number(req.body.quantity);
+    if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 1000000) {
+      return res.status(400).json({ error: "Inserisci una quantità intera diversa da zero." });
+    }
+    const r = await pool.query(
+      "UPDATE products SET stock = stock + $2 WHERE code=$1 AND stock + $2 >= 0 RETURNING code,stock",
+      [req.params.code, quantity]
+    );
+    if (!r.rowCount) {
+      const exists = await pool.query("SELECT 1 FROM products WHERE code=$1", [req.params.code]);
+      if (!exists.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
+      return res.status(400).json({ error: "La correzione porterebbe le scorte sotto zero." });
+    }
+    res.json({ ok: true, stock: r.rows[0].stock });
   } catch (err) { next(err); }
 });
 
