@@ -305,7 +305,29 @@ $("openAdmin").onclick = async () => {
   await refreshAdmin();
 };
 $("closeAdmin").onclick = () => $("adminModal").classList.add("hidden");
+async function refreshWarehouse() {
+  const data = await api("/api/admin/warehouse");
+  const list = data.products;
+  const totalUnits = list.reduce((s, p) => s + p.stock, 0);
+  $("warehouseSummary").textContent = `${list.length} prodotti a catalogo · ${totalUnits} unità totali in magazzino`;
+  $("productCategories").innerHTML = [...new Set(list.map(p => p.category))].map(c => `<option value="${esc(c)}">`).join("");
+  $("warehouseList").innerHTML = list.length ? list.map(p => {
+    const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
+    return `<div class="admin-row">
+      <span><b>${esc(p.name)}</b> · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span>
+      <span class="stock-form">
+        <span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span>
+        <input type="number" step="1" placeholder="+ quantità" data-stock-input="${esc(p.code)}">
+        <button class="btn-action" data-add-stock="${esc(p.code)}">Aggiungi</button>
+      </span></div>`;
+  }).join("") : "Nessun prodotto in magazzino.";
+}
+async function refreshPosProducts() {
+  products = (await api("/api/products")).products;
+  renderProducts();
+}
 async function refreshAdmin() {
+  await refreshWarehouse();
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
     <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
@@ -319,6 +341,30 @@ $("newUserForm").addEventListener("submit", async e => {
   try {
     await api("/api/admin/users", { method:"POST", body:JSON.stringify({ username:$("newUsername").value, password:$("newPassword").value, role:$("newRole").value }) });
     $("newUserForm").reset(); await refreshAdmin(); alert("Account creato.");
+  } catch (err) { alert(err.message); }
+});
+$("newProductForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try {
+    await api("/api/admin/warehouse/products", { method:"POST", body:JSON.stringify({
+      code:$("newProductCode").value, name:$("newProductName").value, price:$("newProductPrice").value,
+      category:$("newProductCategory").value, stock:$("newProductStock").value
+    }) });
+    $("newProductForm").reset(); $("newProductStock").value = "0";
+    await refreshWarehouse();
+    if (!simulationMode) await refreshPosProducts();
+  } catch (err) { alert(err.message); }
+});
+$("warehouseList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-add-stock]");
+  if (!b) return;
+  const code = b.dataset.addStock;
+  const input = Array.from($("warehouseList").querySelectorAll("input[data-stock-input]")).find(i => i.dataset.stockInput === code);
+  const quantity = Number(input.value);
+  if (!Number.isInteger(quantity) || quantity === 0) return alert("Inserisci una quantità intera (usa un numero negativo per correggere).");
+  try {
+    await api(`/api/admin/warehouse/products/${encodeURIComponent(code)}/stock`, { method:"POST", body:JSON.stringify({ quantity }) });
+    await refreshWarehouse();
   } catch (err) { alert(err.message); }
 });
 $("adminUsers").addEventListener("click", async e => {
