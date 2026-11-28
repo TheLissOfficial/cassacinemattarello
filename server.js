@@ -877,7 +877,12 @@ app.get("/api/admin/cash-sessions", auth, adminOnly, async (req, res, next) => {
 });
 
 // ---- Magazzino (solo amministratori) ----
-app.get("/api/admin/warehouse", auth, adminOnly, async (req, res, next) => {
+// La consultazione del magazzino è aperta ad admin e resocontista; ogni modifica resta solo admin.
+function warehouseReader(req, res, next) {
+  if (!["admin", "resocontista"].includes(req.user.role)) return res.status(403).json({ error: "Operazione non consentita per il tuo ruolo." });
+  next();
+}
+app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) => {
   try {
     const r = await pool.query("SELECT code,name,price,category,stock,active FROM products ORDER BY category, name");
     res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price) })) });
