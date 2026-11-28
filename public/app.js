@@ -305,22 +305,46 @@ $("openAdmin").onclick = async () => {
   await refreshAdmin();
 };
 $("closeAdmin").onclick = () => $("adminModal").classList.add("hidden");
-async function refreshWarehouse() {
-  const data = await api("/api/admin/warehouse");
-  const list = data.products;
-  const totalUnits = list.reduce((s, p) => s + p.stock, 0);
-  $("warehouseSummary").textContent = `${list.length} prodotti a catalogo · ${totalUnits} unità totali in magazzino`;
+let warehouseItems = [];
+let editingCode = null;
+function renderWarehouse() {
+  const list = warehouseItems;
+  const active = list.filter(p => p.active);
+  const totalUnits = active.reduce((s, p) => s + p.stock, 0);
+  const suspended = list.length - active.length;
+  $("warehouseSummary").textContent = `${active.length} prodotti attivi${suspended ? ` · ${suspended} sospesi` : ""} · ${totalUnits} unità totali in magazzino`;
   $("productCategories").innerHTML = [...new Set(list.map(p => p.category))].map(c => `<option value="${esc(c)}">`).join("");
   $("warehouseList").innerHTML = list.length ? list.map(p => {
+    if (p.code === editingCode) {
+      return `<div class="admin-row edit-row">
+        <span class="edit-fields">
+          <input data-edit="name" value="${esc(p.name)}" placeholder="Nome" maxlength="60">
+          <input data-edit="code" value="${esc(p.code)}" placeholder="Codice / barcode" maxlength="40">
+          <input data-edit="price" type="number" step="0.01" min="0" value="${p.price}" placeholder="Prezzo €">
+          <input data-edit="category" list="productCategories" value="${esc(p.category)}" placeholder="Categoria" maxlength="30">
+        </span>
+        <span class="stock-form">
+          <button class="btn-action" data-save-product="${esc(p.code)}">Salva</button>
+          <button class="btn-danger" data-cancel-edit="1">Annulla</button>
+        </span></div>`;
+    }
     const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
-    return `<div class="admin-row">
-      <span><b>${esc(p.name)}</b> · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span>
+    return `<div class="admin-row${p.active ? "" : " suspended"}">
+      <span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span>
       <span class="stock-form">
         <span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span>
         <input type="number" step="1" placeholder="+ quantità" data-stock-input="${esc(p.code)}">
         <button class="btn-action" data-add-stock="${esc(p.code)}">Aggiungi</button>
+        <button class="btn-action" data-edit-product="${esc(p.code)}">Modifica</button>
+        <button class="btn-danger" data-toggle-product="${esc(p.code)}" data-active="${p.active ? "false" : "true"}">${p.active ? "Sospendi" : "Riattiva"}</button>
+        <button class="btn-danger" data-delete-product="${esc(p.code)}">Elimina</button>
       </span></div>`;
   }).join("") : "Nessun prodotto in magazzino.";
+}
+async function refreshWarehouse() {
+  const data = await api("/api/admin/warehouse");
+  warehouseItems = data.products;
+  renderWarehouse();
 }
 async function refreshPosProducts() {
   products = (await api("/api/products")).products;
@@ -356,6 +380,45 @@ $("newProductForm").addEventListener("submit", async e => {
   } catch (err) { alert(err.message); }
 });
 $("warehouseList").addEventListener("click", async e => {
+  const edit = e.target.closest("button[data-edit-product]");
+  if (edit) { editingCode = edit.dataset.editProduct; renderWarehouse(); return; }
+  if (e.target.closest("button[data-cancel-edit]")) { editingCode = null; renderWarehouse(); return; }
+  const save = e.target.closest("button[data-save-product]");
+  if (save) {
+    const row = save.closest(".admin-row");
+    const field = k => row.querySelector(`[data-edit="${k}"]`).value;
+    try {
+      await api(`/api/admin/warehouse/products/${encodeURIComponent(save.dataset.saveProduct)}`, { method:"PATCH", body:JSON.stringify({
+        name:field("name"), code:field("code"), price:field("price"), category:field("category")
+      }) });
+      editingCode = null;
+      await refreshWarehouse();
+      if (!simulationMode) await refreshPosProducts();
+    } catch (err) { alert(err.message); }
+    return;
+  }
+  const toggle = e.target.closest("button[data-toggle-product]");
+  if (toggle) {
+    const suspend = toggle.dataset.active === "false";
+    if (suspend && !confirm("Sospendere questo prodotto? Sparirà dalla cassa ma resterà in magazzino e potrai riattivarlo.")) return;
+    try {
+      await api(`/api/admin/warehouse/products/${encodeURIComponent(toggle.dataset.toggleProduct)}`, { method:"PATCH", body:JSON.stringify({ active: toggle.dataset.active === "true" }) });
+      await refreshWarehouse();
+      if (!simulationMode) await refreshPosProducts();
+    } catch (err) { alert(err.message); }
+    return;
+  }
+  const del = e.target.closest("button[data-delete-product]");
+  if (del) {
+    if (!confirm("Eliminare definitivamente questo prodotto dal magazzino? Lo storico delle vendite resterà conservato. L'operazione non si può annullare.")) return;
+    try {
+      await api(`/api/admin/warehouse/products/${encodeURIComponent(del.dataset.deleteProduct)}`, { method:"DELETE" });
+      if (editingCode === del.dataset.deleteProduct) editingCode = null;
+      await refreshWarehouse();
+      if (!simulationMode) await refreshPosProducts();
+    } catch (err) { alert(err.message); }
+    return;
+  }
   const b = e.target.closest("button[data-add-stock]");
   if (!b) return;
   const code = b.dataset.addStock;

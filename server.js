@@ -81,8 +81,9 @@ function loadProducts() {
 let products = [];
 let productByCode = new Map();
 async function refreshProductCache() {
-  const r = await pool.query("SELECT code,name,price,category FROM products ORDER BY id");
-  products = r.rows.map(p => ({ code: p.code, name: p.name, price: Number(p.price), category: p.category }));
+  // Solo i prodotti attivi (non sospesi) sono vendibili in cassa.
+  const r = await pool.query("SELECT id,code,name,price,category FROM products WHERE active ORDER BY id");
+  products = r.rows.map(p => ({ id: Number(p.id), code: p.code, name: p.name, price: Number(p.price), category: p.category }));
   productByCode = new Map(products.map(p => [p.code, p]));
 }
 
@@ -147,6 +148,8 @@ async function initDb() {
       stock INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS product_id BIGINT;
   `);
 
   // Prima installazione: importa il catalogo iniziale da prodotti.txt (scorte a 0).
@@ -362,13 +365,13 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       } else if (item.ticket === true) {
         const price = Number(item.price);
         if (!Number.isFinite(price) || price <= 0 || price > 1000) return res.status(400).json({ error: "Prezzo biglietto non valido." });
-        product = { code: null, name: "Biglietto Cinema", price };
+        product = { id: null, code: null, name: "Biglietto Cinema", price };
       } else {
         return res.status(400).json({ error: "Riga vendita non valida." });
       }
       const unitPrice = Number(product.price);
       total += unitPrice * quantity * (1 - discount / 100);
-      normalized.push({ code: product.code, name: product.name, quantity, unitPrice, discount });
+      normalized.push({ id: product.id ?? null, code: product.code, name: product.name, quantity, unitPrice, discount });
     }
     total = Math.round((total + Number.EPSILON) * 100) / 100;
     if (paymentMethod === "Contanti") {
@@ -388,11 +391,11 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
     );
     for (const item of normalized) {
       await client.query(
-        "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent) VALUES($1,$2,$3,$4,$5,$6)",
-        [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount]
+        "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent,product_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
+        [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount, item.id]
       );
       // Scala il magazzino (la vendita non viene mai bloccata: la cassa deve poter lavorare sempre).
-      if (item.code) await client.query("UPDATE products SET stock = stock - $2 WHERE code=$1", [item.code, item.quantity]);
+      if (item.id) await client.query("UPDATE products SET stock = stock - $2 WHERE id=$1", [item.id, item.quantity]);
     }
     await client.query("COMMIT");
     res.json({ ok: true, total, change: paymentMethod === "Contanti" ? Math.round((Number(cashReceived) - total + Number.EPSILON) * 100) / 100 : 0 });
@@ -485,8 +488,8 @@ app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
     // Una vendita annullata rimette in magazzino i prodotti venduti.
     await client.query(`
       UPDATE products p SET stock = p.stock + x.q
-      FROM (SELECT product_code, SUM(quantity)::int AS q FROM sale_items WHERE sale_id=$1 AND product_code IS NOT NULL GROUP BY product_code) x
-      WHERE p.code = x.product_code
+      FROM (SELECT product_id, SUM(quantity)::int AS q FROM sale_items WHERE sale_id=$1 AND product_id IS NOT NULL GROUP BY product_id) x
+      WHERE p.id = x.product_id
     `, [id]);
     await client.query("COMMIT");
     res.json({ ok:true });
@@ -876,7 +879,7 @@ app.get("/api/admin/cash-sessions", auth, adminOnly, async (req, res, next) => {
 // ---- Magazzino (solo amministratori) ----
 app.get("/api/admin/warehouse", auth, adminOnly, async (req, res, next) => {
   try {
-    const r = await pool.query("SELECT code,name,price,category,stock FROM products ORDER BY category, name");
+    const r = await pool.query("SELECT code,name,price,category,stock,active FROM products ORDER BY category, name");
     res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price) })) });
   } catch (err) { next(err); }
 });
@@ -903,6 +906,54 @@ app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next
     if (err.code === "23505") return res.status(409).json({ error: "Esiste già un prodotto con questo codice." });
     next(err);
   }
+});
+
+// Modifica di un prodotto esistente: nome, codice/barcode, prezzo, categoria, sospensione.
+app.patch("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, res, next) => {
+  try {
+    const b = req.body || {};
+    const sets = [], vals = [req.params.code];
+    const add = (col, v) => { vals.push(v); sets.push(col + "=$" + vals.length); };
+    if (b.code !== undefined) {
+      const code = String(b.code).trim();
+      if (!/^[A-Za-z0-9._-]{1,40}$/.test(code)) return res.status(400).json({ error: "Codice: 1-40 caratteri tra lettere, numeri, punto, trattino o underscore." });
+      add("code", code);
+    }
+    if (b.name !== undefined) {
+      const name = String(b.name).trim();
+      if (!name || name.length > 60) return res.status(400).json({ error: "Il nome è obbligatorio (max 60 caratteri)." });
+      add("name", name);
+    }
+    if (b.category !== undefined) {
+      const category = String(b.category).trim();
+      if (!category || category.length > 30) return res.status(400).json({ error: "La categoria è obbligatoria (max 30 caratteri)." });
+      add("category", category);
+    }
+    if (b.price !== undefined) {
+      const price = Number(String(b.price).replace(",", "."));
+      if (!Number.isFinite(price) || price < 0 || price > 10000) return res.status(400).json({ error: "Prezzo non valido." });
+      add("price", Math.round((price + Number.EPSILON) * 100) / 100);
+    }
+    if (b.active !== undefined) add("active", Boolean(b.active));
+    if (!sets.length) return res.status(400).json({ error: "Nessuna modifica da salvare." });
+    const r = await pool.query("UPDATE products SET " + sets.join(",") + " WHERE code=$1 RETURNING code", vals);
+    if (!r.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
+    await refreshProductCache();
+    res.json({ ok: true, code: r.rows[0].code });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ error: "Esiste già un prodotto con questo codice." });
+    next(err);
+  }
+});
+
+// Eliminazione definitiva dal catalogo. Lo storico vendite resta intatto (nome e codice sono copiati nelle righe di vendita).
+app.delete("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("DELETE FROM products WHERE code=$1 RETURNING code", [req.params.code]);
+    if (!r.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
+    await refreshProductCache();
+    res.json({ ok: true });
+  } catch (err) { next(err); }
 });
 
 app.post("/api/admin/warehouse/products/:code/stock", auth, adminOnly, async (req, res, next) => {
