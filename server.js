@@ -323,7 +323,7 @@ async function getProductRanking() {
            SUM(si.quantity)::int AS quantity
     FROM sale_items si
     JOIN sales s ON s.id=si.sale_id
-    WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL
+    WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL AND s.payment_method <> 'Staff'
     GROUP BY si.product_code
     ORDER BY SUM(si.quantity) DESC, MAX(si.product_name) ASC
   `);
