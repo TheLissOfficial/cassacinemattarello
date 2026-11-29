@@ -9,6 +9,17 @@ const path = require("path");
 const { Pool } = require("pg");
 const PDFDocument = require("pdfkit");
 
+function getBrandLogoBuffer() {
+  try {
+    const css = fs.readFileSync(path.join(__dirname, "public", "style.css"), "utf8");
+    const match = css.match(/\\.brand-logo\\s*\\{[^}]*url\\(['"]data:image\\/webp;base64,([^'"]+)['"]\\)/s);
+    return match ? Buffer.from(match[1], "base64") : null;
+  } catch (err) {
+    console.warn("Logo PDF non disponibile:", err.message);
+    return null;
+  }
+}
+
 const app = express();
 app.set("trust proxy", 1); // Render: un proxy fidato davanti a Express
 const PORT = process.env.PORT || 3000;
@@ -357,8 +368,11 @@ app.get("/api/ranking.pdf", auth, reportReader, async (req, res, next) => {
     doc.pipe(res);
     const left=42, width=511, navy="#172B46", muted="#5C6878";
     doc.rect(0,0,595,88).fill(navy);
-    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",left,19);
-    doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("CLASSIFICA STORICA PRODOTTI",left,47);
+    const brandLogo = getBrandLogoBuffer();
+    if (brandLogo) doc.image(brandLogo,left,10,{fit:[76,68]});
+    const headingLeft = brandLogo ? left+88 : left;
+    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",headingLeft,19);
+    doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("CLASSIFICA STORICA PRODOTTI",headingLeft,47);
     doc.y=108;
     doc.fillColor(navy).font("Helvetica-Bold").fontSize(14).text("Classifica prodotti",left,doc.y);
     doc.moveDown(0.35);
@@ -751,8 +765,11 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     };
 
     doc.rect(0,0,595,88).fill(navy);
-    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",left,19);
-    doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("RESOCONTO DI CASSA",left,46);
+    const brandLogo = getBrandLogoBuffer();
+    if (brandLogo) doc.image(brandLogo,left,10,{fit:[76,68]});
+    const headingLeft = brandLogo ? left+88 : left;
+    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",headingLeft,19);
+    doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("RESOCONTO DI CASSA",headingLeft,46);
     doc.font("Helvetica-Bold").fontSize(15).fillColor("#FFFFFF").text("CASSA #" + cash.daily_number,390,27,{width:163,align:"right"});
     doc.y=104;
     doc.font("Helvetica-Bold").fontSize(15).fillColor(navy).text("Resoconto di Cassa",left,doc.y);
