@@ -40,18 +40,21 @@
   <div id="adminModal" class="modal hidden">
     <div class="modal-content admin-modal">
       <div class="admin-heading">
-        <h3>Pannello amministratore</h3>
+        <h3 id="adminTitle">Pannello amministratore</h3>
         <button id="closeAdmin" class="btn-danger">Chiudi</button>
+        <button id="logoutWarehouse" class="btn-danger hidden">Esci</button>
       </div>
       <div id="adminCurrentAccount" class="session-info admin-current-account"></div>
+      <div class="admin-only-section">
       <h4>Account</h4>
       <form id="newUserForm" class="new-user-form">
         <input id="newUsername" placeholder="Nuovo username" required>
         <input id="newPassword" type="password" placeholder="Password (min. 12 caratteri)" required minlength="12">
-        <select id="newRole"><option value="operatore">Cassiere</option><option value="admin">Amministratore</option><option value="resocontista">Resocontista</option></select>
+        <select id="newRole"><option value="operatore">Cassiere</option><option value="admin">Amministratore</option><option value="resocontista">Resocontista</option><option value="magazziniere">Magazziniere</option></select>
         <button class="btn-action">Crea account</button>
       </form>
       <div id="adminUsers" class="admin-list"></div>
+      </div>
       <h4>Magazzino</h4>
       <form id="newProductForm" class="new-product-form">
         <input id="newProductCode" placeholder="Codice / barcode" required maxlength="40" autocomplete="off">
@@ -63,9 +66,12 @@
         <button class="btn-action">Crea prodotto</button>
       </form>
       <div id="warehouseSummary" class="muted warehouse-summary"></div>
+      <div class="muted warehouse-hint">Per aggiungere scorte scrivi un numero positivo; per toglierne (es. prodotti scaduti) un numero negativo, come -3. Le scorte non scendono mai sotto zero e a 0 il prodotto non si può vendere.</div>
       <div id="warehouseList" class="admin-list"></div>
+      <div class="admin-only-section">
       <h4>Storico casse</h4>
       <div id="adminCashSessions" class="admin-list"></div>
+      </div>
     </div>
   </div>
 

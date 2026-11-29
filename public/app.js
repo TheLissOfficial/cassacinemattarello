@@ -8,7 +8,7 @@ let authToken = localStorage.getItem("cinematta_token") || "";
 let simulationMode = false;
 const money = n => new Intl.NumberFormat("it-IT", { style:"currency", currency:"EUR" }).format(Number(n || 0));
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-const roleLabel = role => ({ operatore:"Cassiere", admin:"Amministratore", resocontista:"Resocontista" }[role] || role);
+const roleLabel = role => ({ operatore:"Cassiere", admin:"Amministratore", resocontista:"Resocontista", magazziniere:"Magazziniere" }[role] || role);
 async function api(url, options={}) {
   if (simulationMode) { if(url === "/api/sales/current") url="/api/sim/current"; else if(url === "/api/cash/open") url="/api/sim/open"; else if(url === "/api/sales") url="/api/sim/sales"; else if(url.startsWith("/api/cash/close/")) url="/api/sim/close"; }
   const response = await fetch(API_BASE + url, { ...options, credentials:"omit", headers:{ "Content-Type":"application/json", ...(authToken ? { Authorization:"Bearer " + authToken } : {}), ...(options.headers||{}) } });
@@ -24,6 +24,18 @@ async function start() {
     const me = await api("/api/me");
     currentUser = me.user;
     $("loginOverlay").classList.add("hidden");
+    const warehouseOnly = currentUser.role === "magazziniere";
+    document.body.classList.toggle("warehouse-view", warehouseOnly);
+    if (warehouseOnly) {
+      // Il Magazziniere vede solo la gestione del magazzino: niente cassa, resoconti o account.
+      $("posContainer").classList.add("hidden");
+      $("adminModal").classList.remove("hidden");
+      $("adminTitle").textContent = "Magazzino";
+      $("logoutWarehouse").classList.remove("hidden");
+      $("adminCurrentAccount").textContent = `Account collegato: ${currentUser.username} · ${roleLabel(currentUser.role)}`;
+      await refreshAdmin();
+      return;
+    }
     $("posContainer").classList.remove("hidden");
     $("currentUser").textContent = `👤 ${currentUser.username} (${roleLabel(currentUser.role)})`;
     const reportOnly = currentUser.role === "resocontista";
@@ -50,6 +62,8 @@ async function start() {
   } catch (_) {
     $("loginOverlay").classList.remove("hidden");
     $("posContainer").classList.add("hidden");
+    $("adminModal").classList.add("hidden");
+    document.body.classList.remove("warehouse-view");
   }
 }
 $("loginForm").addEventListener("submit", async e => {
@@ -66,19 +80,32 @@ $("loginForm").addEventListener("submit", async e => {
 async function logoutNow() { try { await api("/api/logout", { method:"POST", body:"{}" }); } finally { authToken = ""; localStorage.removeItem("cinematta_token"); location.reload(); } }
 $("logout").onclick = logoutNow;
 $("logoutClosed").onclick = logoutNow;
+$("logoutWarehouse").onclick = logoutNow;
 
 function renderProducts() {
   const grid = $("productGrid");
   grid.innerHTML = "";
   products.forEach(product => {
+    // Prodotto a 0 scorte: non si può vendere. (In simulazione le scorte non contano: non vengono toccate.)
+    const soldOut = !simulationMode && Number.isFinite(product.stock) && product.stock <= 0;
+    const low = !simulationMode && !soldOut && Number.isFinite(product.stock) && product.stock <= 5;
     const button = document.createElement("button");
-    button.className = "product-btn";
-    button.innerHTML = `<span class="product-name">${esc(product.name)}</span><span class="product-price">${money(product.price)}</span><span class="product-category">${esc(product.category)}</span>`;
+    button.className = "product-btn" + (soldOut ? " sold-out" : "");
+    button.disabled = soldOut;
+    button.innerHTML = `<span class="product-name">${esc(product.name)}</span><span class="product-price">${money(product.price)}</span><span class="product-category">${esc(product.category)}</span>${soldOut ? `<span class="product-stock out">ESAURITO</span>` : low ? `<span class="product-stock low">Disponibili: ${product.stock}</span>` : ""}`;
     button.addEventListener("click", () => { addProduct(product); $("barcodeScanInput").focus(); });
     grid.appendChild(button);
   });
 }
+// Quanti pezzi di questo prodotto si possono ancora aggiungere al carrello (nessun limite in simulazione).
+function stockLeft(product) {
+  if (simulationMode || !Number.isFinite(product.stock)) return Infinity;
+  return product.stock - cart.filter(x => x.code === product.code).reduce((s, x) => s + x.quantity, 0);
+}
 function addProduct(product) {
+  if (stockLeft(product) < 1) {
+    return showError(product.stock <= 0 ? `${product.name}: esaurito.` : `${product.name}: disponibili solo ${product.stock}.`);
+  }
   const found = cart.find(x => x.code === product.code && x.discount === 0);
   if (found) found.quantity++;
   else cart.push({ code:product.code, name:product.name, price:Number(product.price), quantity:1, discount:0 });
@@ -143,7 +170,11 @@ $("cartTableBody").addEventListener("click", e => {
   const b = e.target.closest("button[data-action]");
   if (!b) return;
   const i = Number(b.dataset.i), action = b.dataset.action;
-  if (action === "plus") cart[i].quantity++;
+  if (action === "plus") {
+    const p = products.find(x => x.code === cart[i].code);
+    if (p && stockLeft(p) < 1) return showError(`${p.name}: disponibili solo ${p.stock}.`);
+    cart[i].quantity++;
+  }
   if (action === "minus") { cart[i].quantity--; if (cart[i].quantity <= 0) cart.splice(i,1); }
   if (action === "remove") cart.splice(i,1);
   if (action === "discount") {
@@ -169,11 +200,15 @@ async function pay(method) {
     }));
     const result = await api("/api/sales", { method:"POST", body:JSON.stringify({ paymentMethod:method, items, cashReceived }) });
     cart = []; $("cashInput").value = ""; renderCart(); await refreshCash();
+    if (!simulationMode) refreshPosProducts().catch(() => {}); // aggiorna le scorte mostrate in cassa
     if (method === "Contanti") {
       $("modalChangeAmount").textContent = money(result.change);
       $("changeModal").classList.remove("hidden");
     } else alert(`Pagamento POS di ${money(result.total)} registrato.`);
-  } catch (err) { showError(err.message); }
+  } catch (err) {
+    showError(err.message);
+    if (!simulationMode) refreshPosProducts().catch(() => {}); // es. scorte esaurite nel frattempo: mostra i numeri aggiornati
+  }
 }
 $("payCash").onclick = () => pay("Contanti");
 $("payPos").onclick = () => pay("POS");
@@ -334,8 +369,8 @@ function renderWarehouse() {
       <span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span>
       <span class="stock-form">
         <span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span>
-        <input type="number" step="1" placeholder="+ quantità" data-stock-input="${esc(p.code)}">
-        <button class="btn-action" data-add-stock="${esc(p.code)}">Aggiungi</button>
+        <input type="number" step="1" placeholder="± quantità" title="Positivo per aggiungere, negativo per togliere (es. -3 se scaduti)" data-stock-input="${esc(p.code)}">
+        <button class="btn-action" data-add-stock="${esc(p.code)}">Applica</button>
         <button class="btn-action" data-edit-product="${esc(p.code)}">Modifica</button>
         <button class="btn-danger" data-toggle-product="${esc(p.code)}" data-active="${p.active ? "false" : "true"}">${p.active ? "Sospendi" : "Riattiva"}</button>
         <button class="btn-danger" data-delete-product="${esc(p.code)}">Elimina</button>
@@ -363,11 +398,13 @@ async function loadWarehouseReadOnly() {
   } catch (err) { panel.textContent = err.message; }
 }
 async function refreshPosProducts() {
+  if (currentUser && currentUser.role === "magazziniere") return; // il Magazziniere non usa la cassa
   products = (await api("/api/products")).products;
   renderProducts();
 }
 async function refreshAdmin() {
   await refreshWarehouse();
+  if (currentUser.role === "magazziniere") return; // account e storico casse sono solo per gli admin
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
     <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
@@ -468,8 +505,8 @@ $("adminCashSessions").addEventListener("click", async e => {
 
 async function toggleSimulation(){
  if(currentUser?.role!=="admin")return;
- if(!simulationMode){if(!confirm("Avviare la simulazione? Le vendite saranno temporanee e non entreranno in resoconti o classifiche."))return;simulationMode=true;cart=[];renderCart();$("simulationBanner").classList.remove("hidden");$("simulationToggle").textContent="Esci dalla simulazione";$("simulationToggleClosed").textContent="Esci dalla simulazione";await api("/api/sim/current");await refreshCash();}
- else{if(!confirm("Uscire dalla simulazione? Tutte le vendite simulate verranno scartate."))return;await api("/api/sim/reset",{method:"POST",body:"{}"});simulationMode=false;cart=[];renderCart();$("simulationBanner").classList.add("hidden");$("simulationToggle").textContent="Avvia simulazione";$("simulationToggleClosed").textContent="Avvia simulazione";await refreshCash();}
+ if(!simulationMode){if(!confirm("Avviare la simulazione? Le vendite saranno temporanee e non entreranno in resoconti o classifiche."))return;simulationMode=true;cart=[];renderCart();renderProducts();$("simulationBanner").classList.remove("hidden");$("simulationToggle").textContent="Esci dalla simulazione";$("simulationToggleClosed").textContent="Esci dalla simulazione";await api("/api/sim/current");await refreshCash();}
+ else{if(!confirm("Uscire dalla simulazione? Tutte le vendite simulate verranno scartate."))return;await api("/api/sim/reset",{method:"POST",body:"{}"});simulationMode=false;cart=[];renderCart();renderProducts();$("simulationBanner").classList.add("hidden");$("simulationToggle").textContent="Avvia simulazione";$("simulationToggleClosed").textContent="Avvia simulazione";await refreshCash();}
 }
 $("simulationToggle").onclick=toggleSimulation;
 $("simulationToggleClosed").onclick=toggleSimulation;
