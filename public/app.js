@@ -101,7 +101,7 @@ function renderProducts() {
   products.forEach(product => {
     // Prodotto a 0 scorte: non si può vendere. (In simulazione le scorte non contano: non vengono toccate.)
     const soldOut = !simulationMode && Number.isFinite(product.stock) && product.stock <= 0;
-    const low = !simulationMode && !soldOut && Number.isFinite(product.stock) && product.stock <= 5;
+    const low = !simulationMode && !soldOut && Number.isFinite(product.stock) && product.stock <= 10;
     const button = document.createElement("button");
     button.className = "product-btn" + (soldOut ? " sold-out" : "");
     button.disabled = soldOut;
