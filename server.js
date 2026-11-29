@@ -319,13 +319,15 @@ const STAFF_LIMIT = 4;
 
 async function getProductRanking() {
   const r = await pool.query(`
-    SELECT si.product_code AS code, MAX(si.product_name) AS name,
-           SUM(si.quantity)::int AS quantity
-    FROM sale_items si
-    JOIN sales s ON s.id=si.sale_id
-    WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL AND s.payment_method <> 'Staff'
-    GROUP BY si.product_code
-    ORDER BY SUM(si.quantity) DESC, MAX(si.product_name) ASC
+    SELECT p.code, p.name,
+           COALESCE(SUM(si.quantity) FILTER (WHERE s.id IS NOT NULL), 0)::int AS quantity
+    FROM products p
+    LEFT JOIN sale_items si ON si.product_code=p.code
+    LEFT JOIN sales s ON s.id=si.sale_id
+      AND s.voided_at IS NULL
+      AND s.payment_method <> 'Staff'
+    GROUP BY p.id, p.code, p.name
+    ORDER BY quantity DESC, p.name ASC
   `);
   return r.rows;
 }
