@@ -383,6 +383,17 @@ $("newUserForm").addEventListener("submit", async e => {
     $("newUserForm").reset(); await refreshAdmin(); alert("Account creato.");
   } catch (err) { alert(err.message); }
 });
+$("exportProducts").addEventListener("click", async () => {
+  try {
+    const res = await fetch(API_BASE + "/api/admin/warehouse/export", { credentials:"omit", headers: authToken ? { Authorization:"Bearer " + authToken } : {} });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Download non riuscito.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = "prodotti.txt";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (err) { alert(err.message); }
+});
 $("newProductForm").addEventListener("submit", async e => {
   e.preventDefault();
   try {

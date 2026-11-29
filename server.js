@@ -69,22 +69,42 @@ function loadProducts() {
   for (const line of lines) {
     const parts = line.trim().split(",");
     if (parts.length < 4) continue;
-    const [code, name, rawPrice, category] = parts;
+    const [code, name, rawPrice, category, flag] = parts;
     const price = Number(String(rawPrice).replace(",", "."));
     if (code && name && Number.isFinite(price) && price >= 0) {
-      products.push({ code: code.trim(), name: name.trim(), price, category: category.trim() });
+      // Quinta colonna facoltativa: "sospeso" per i prodotti sospesi dal pannello admin.
+      products.push({ code: code.trim(), name: name.trim(), price, category: category.trim(), active: !/^sospeso$/i.test(String(flag || "").trim()) });
     }
   }
   return products;
+}
+
+// prodotti.txt: una riga per prodotto, "codice,nome,prezzo,categoria[,sospeso]".
+function productsToTxt(rows) {
+  return rows.map(p => [p.code, p.name, Number(p.price).toFixed(2), p.category].join(",") + (p.active ? "" : ",sospeso")).join("\n") + "\n";
+}
+// Scrittura serializzata e atomica. Un errore di scrittura non deve mai bloccare il pannello admin.
+let productsFileQueue = Promise.resolve();
+function writeProductsFile(rows) {
+  if (!rows.length) return productsFileQueue; // mai svuotare il file se il catalogo risulta vuoto
+  const text = productsToTxt(rows);
+  productsFileQueue = productsFileQueue.then(async () => {
+    const file = path.join(__dirname, "prodotti.txt");
+    await fs.promises.writeFile(file + ".tmp", text, "utf8");
+    await fs.promises.rename(file + ".tmp", file);
+  }).catch(err => console.warn("Impossibile aggiornare prodotti.txt:", err.message));
+  return productsFileQueue;
 }
 // Catalogo in memoria, caricato dal database (tabella products) e aggiornato dopo ogni modifica.
 let products = [];
 let productByCode = new Map();
 async function refreshProductCache() {
   // Solo i prodotti attivi (non sospesi) sono vendibili in cassa.
-  const r = await pool.query("SELECT id,code,name,price,category FROM products WHERE active ORDER BY id");
-  products = r.rows.map(p => ({ id: Number(p.id), code: p.code, name: p.name, price: Number(p.price), category: p.category }));
+  const r = await pool.query("SELECT id,code,name,price,category,active FROM products ORDER BY id");
+  products = r.rows.filter(p => p.active).map(p => ({ id: Number(p.id), code: p.code, name: p.name, price: Number(p.price), category: p.category }));
   productByCode = new Map(products.map(p => [p.code, p]));
+  // Ogni volta che il catalogo cambia (e all'avvio) prodotti.txt viene riallineato al database.
+  await writeProductsFile(r.rows);
 }
 
 async function initDb() {
@@ -157,8 +177,8 @@ async function initDb() {
   if (!productCount.rows[0].n) {
     for (const p of loadProducts()) {
       await pool.query(
-        "INSERT INTO products(code,name,price,category) VALUES($1,$2,$3,$4) ON CONFLICT (code) DO NOTHING",
-        [p.code, p.name, p.price, p.category]
+        "INSERT INTO products(code,name,price,category,active) VALUES($1,$2,$3,$4,$5) ON CONFLICT (code) DO NOTHING",
+        [p.code, p.name, p.price, p.category, p.active]
       );
     }
     console.log("Catalogo iniziale importato da prodotti.txt.");
@@ -896,6 +916,7 @@ app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next
     const category = String(req.body.category || "").trim();
     const price = Number(String(req.body.price ?? "").replace(",", "."));
     const stock = req.body.stock === undefined || req.body.stock === "" ? 0 : Number(req.body.stock);
+    if (/[,\r\n]/.test(name) || /[,\r\n]/.test(category)) return res.status(400).json({ error: TXT_SEPARATOR_ERROR });
     if (!/^[A-Za-z0-9._-]{1,40}$/.test(code)) return res.status(400).json({ error: "Codice: 1-40 caratteri tra lettere, numeri, punto, trattino o underscore." });
     if (!name || name.length > 60) return res.status(400).json({ error: "Il nome è obbligatorio (max 60 caratteri)." });
     if (!category || category.length > 30) return res.status(400).json({ error: "La categoria è obbligatoria (max 30 caratteri)." });
@@ -913,6 +934,17 @@ app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next
   }
 });
 
+const TXT_SEPARATOR_ERROR = "Nome e categoria non possono contenere virgole o andare a capo (prodotti.txt usa la virgola come separatore).";
+
+// Scarica il catalogo attuale (database) nel formato di prodotti.txt.
+app.get("/api/admin/warehouse/export", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT code,name,price,category,active FROM products ORDER BY id");
+    res.set({ "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": 'attachment; filename="prodotti.txt"' });
+    res.send(productsToTxt(r.rows));
+  } catch (err) { next(err); }
+});
+
 // Modifica di un prodotto esistente: nome, codice/barcode, prezzo, categoria, sospensione.
 app.patch("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, res, next) => {
   try {
@@ -927,11 +959,13 @@ app.patch("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, re
     if (b.name !== undefined) {
       const name = String(b.name).trim();
       if (!name || name.length > 60) return res.status(400).json({ error: "Il nome è obbligatorio (max 60 caratteri)." });
+      if (/[,\r\n]/.test(name)) return res.status(400).json({ error: TXT_SEPARATOR_ERROR });
       add("name", name);
     }
     if (b.category !== undefined) {
       const category = String(b.category).trim();
       if (!category || category.length > 30) return res.status(400).json({ error: "La categoria è obbligatoria (max 30 caratteri)." });
+      if (/[,\r\n]/.test(category)) return res.status(400).json({ error: TXT_SEPARATOR_ERROR });
       add("category", category);
     }
     if (b.price !== undefined) {
