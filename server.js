@@ -341,21 +341,35 @@ app.get("/api/products", auth, cashierOnly, async (req, res, next) => {
 // Omaggi per lo staff (pulsante Staff): al massimo 4 pezzi per ogni cassa, a prezzo zero.
 const STAFF_LIMIT = 4;
 
+// Conta per prodotto (id), non per nome o codice: così rinominare un prodotto o cambiarne il codice non
+// spezza né perde le vendite passate. Le vendite annullate e gli omaggi Staff non contano; i biglietti non sono prodotti.
+// Le vendite più vecchie senza product_id si agganciano al prodotto tramite il codice; i prodotti eliminati restano con il nome storico.
 async function getProductRanking() {
   const r = await pool.query(`
-    SELECT p.code, p.name,
-           COALESCE(SUM(si.quantity) FILTER (WHERE s.id IS NOT NULL), 0)::int AS quantity
-    FROM products p
-    LEFT JOIN sale_items si ON si.product_code=p.code
-    LEFT JOIN sales s ON s.id=si.sale_id
-      AND s.voided_at IS NULL
-      AND s.payment_method <> 'Staff'
-    GROUP BY p.id, p.code, p.name
-    ORDER BY quantity DESC, p.name ASC
+    WITH lines AS (
+      SELECT COALESCE(si.product_id, p0.id) AS pid, si.product_code AS code, si.product_name AS name, si.quantity
+      FROM sale_items si
+      JOIN sales s ON s.id=si.sale_id AND s.voided_at IS NULL AND s.payment_method <> 'Staff'
+      LEFT JOIN products p0 ON si.product_id IS NULL AND p0.code=si.product_code
+      WHERE si.product_code IS NOT NULL
+      UNION ALL
+      SELECT p.id, p.code, p.name, 0 FROM products p WHERE p.active
+    )
+    SELECT COALESCE(MAX(p.code), MAX(l.code)) AS code,
+           COALESCE(MAX(p.name), MAX(l.name)) AS name,
+           SUM(l.quantity)::int AS quantity
+    FROM lines l LEFT JOIN products p ON p.id=l.pid
+    GROUP BY COALESCE(l.pid::text, 'c:' || l.code)
+    ORDER BY SUM(l.quantity) DESC, COALESCE(MAX(p.name), MAX(l.name)) ASC
   `);
   return r.rows;
 }
-app.get("/api/ranking", auth, reportReader, async (req, res, next) => {
+// La classifica a schermo la vede anche il cassiere; i download (PDF/CSV) solo Admin e Resocontista.
+function rankingReader(req, res, next) {
+  if (["admin", "operatore", "resocontista"].includes(req.user.role)) return next();
+  roleDenied(res);
+}
+app.get("/api/ranking", auth, rankingReader, async (req, res, next) => {
   try {
     res.json({ ranking: await getProductRanking() });
   } catch (err) { next(err); }
@@ -781,7 +795,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     };
 
     doc.rect(0,0,595,88).fill(navy);
-    const brandLogo = getBrandLogoBuffer();
+    const brandLogo = await getBrandLogoBuffer();
     if (brandLogo) {
       try { doc.image(brandLogo,left,10,{fit:[76,68]}); }
       catch (err) { console.warn("Logo PDF ignorato:", err.message); }
