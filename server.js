@@ -317,17 +317,78 @@ app.get("/api/products", auth, cashierOnly, async (req, res, next) => {
 // Omaggi per lo staff (pulsante Staff): al massimo 4 pezzi per ogni cassa, a prezzo zero.
 const STAFF_LIMIT = 4;
 
-app.get("/api/ranking", auth, cashierOnly, async (req, res, next) => {
+async function getProductRanking() {
+  const r = await pool.query(`
+    SELECT si.product_code AS code, MAX(si.product_name) AS name,
+           SUM(si.quantity)::int AS quantity
+    FROM sale_items si
+    JOIN sales s ON s.id=si.sale_id
+    WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL
+    GROUP BY si.product_code
+    ORDER BY SUM(si.quantity) DESC, MAX(si.product_name) ASC
+  `);
+  return r.rows;
+}
+app.get("/api/ranking", auth, reportReader, async (req, res, next) => {
   try {
-    const r = await pool.query(`
-      SELECT si.product_code AS code, si.product_name AS name, SUM(si.quantity)::int AS quantity
-      FROM sale_items si
-      JOIN sales s ON s.id=si.sale_id
-      WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL AND s.payment_method <> 'Staff'
-      GROUP BY si.product_code, si.product_name
-      ORDER BY SUM(si.quantity) DESC, si.product_name ASC
-    `);
-    res.json({ ranking: r.rows });
+    res.json({ ranking: await getProductRanking() });
+  } catch (err) { next(err); }
+});
+app.get("/api/ranking.csv", auth, reportReader, async (req, res, next) => {
+  try {
+    const ranking = await getProductRanking();
+    const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+    const rows = [["Posizione","Codice prodotto","Prodotto","Quantità venduta"]];
+    ranking.forEach((item,index) => rows.push([index+1,item.code,item.name,item.quantity]));
+    const csv = "\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\r\n");
+    res.setHeader("Content-Type","text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition",'attachment; filename="classifica-prodotti.csv"');
+    res.send(csv);
+  } catch (err) { next(err); }
+});
+app.get("/api/ranking.pdf", auth, reportReader, async (req, res, next) => {
+  try {
+    const ranking = await getProductRanking();
+    const doc = new PDFDocument({size:"A4",margin:42,info:{Title:"Classifica prodotti - Cinematta POS",Author:"Cinematta POS"}});
+    res.setHeader("Content-Type","application/pdf");
+    res.setHeader("Content-Disposition",'attachment; filename="classifica-prodotti.pdf"');
+    doc.pipe(res);
+    const left=42, width=511, navy="#172B46", muted="#5C6878";
+    doc.rect(0,0,595,88).fill(navy);
+    doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",left,19);
+    doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("CLASSIFICA STORICA PRODOTTI",left,47);
+    doc.y=108;
+    doc.fillColor(navy).font("Helvetica-Bold").fontSize(14).text("Classifica prodotti",left,doc.y);
+    doc.moveDown(0.35);
+    doc.fillColor(muted).font("Helvetica").fontSize(8).text("Generata il "+new Date().toLocaleString("it-IT",{timeZone:"Europe/Rome"}),left,doc.y);
+    doc.moveDown(1);
+    const drawHeader=()=>{
+      const y=doc.y;
+      doc.rect(left,y,width,23).fill(navy);
+      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(8);
+      doc.text("N.",left+7,y+7,{width:35});
+      doc.text("Codice",left+45,y+7,{width:105});
+      doc.text("Prodotto",left+155,y+7,{width:270});
+      doc.text("Quantità",left+425,y+7,{width:78,align:"right"});
+      doc.y=y+29;
+    };
+    drawHeader();
+    if(!ranking.length){
+      doc.fillColor(muted).font("Helvetica").fontSize(9).text("Nessuna vendita registrata.",left,doc.y);
+    } else {
+      ranking.forEach((item,index)=>{
+        if(doc.y>755){doc.addPage();drawHeader();}
+        const y=doc.y;
+        if(index%2===1)doc.rect(left,y,width,21).fill("#F2F5F8");
+        doc.fillColor("#263445").font("Helvetica").fontSize(8);
+        doc.text(String(index+1),left+7,y+6,{width:35});
+        doc.text(String(item.code||"—"),left+45,y+6,{width:105,ellipsis:true});
+        doc.text(String(item.name||"—"),left+155,y+6,{width:270,ellipsis:true});
+        doc.font("Helvetica-Bold").text(String(item.quantity),left+425,y+6,{width:78,align:"right"});
+        doc.y=y+22;
+      });
+    }
+    doc.end();
   } catch (err) { next(err); }
 });
 
