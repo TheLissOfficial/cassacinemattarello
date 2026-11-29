@@ -166,6 +166,17 @@ async function initDb() {
     );
     ALTER TABLE products ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS product_id BIGINT;
+    CREATE TABLE IF NOT EXISTS expired_product_reports (
+      id BIGSERIAL PRIMARY KEY,
+      product_code TEXT NOT NULL,
+      product_name TEXT NOT NULL,
+      quantity INTEGER NOT NULL CHECK (quantity > 0),
+      reported_by BIGINT REFERENCES app_users(id),
+      reported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      resolved_at TIMESTAMPTZ,
+      resolved_by BIGINT REFERENCES app_users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_expired_product_reports_open ON expired_product_reports(resolved_at, reported_at DESC);
   `);
 
   // Prima installazione: importa il catalogo iniziale da prodotti.txt (scorte a 0).
@@ -1032,6 +1043,55 @@ function warehouseManager(req, res, next) {
   if (!["admin", "magazziniere"].includes(req.user.role)) return roleDenied(res);
   next();
 }
+app.post("/api/expired-products", auth, cashierOnly, async (req, res, next) => {
+  try {
+    const code = String(req.body.code || "").trim();
+    const quantity = Number(req.body.quantity);
+    if (!Number.isInteger(quantity) || quantity <= 0 || quantity > 1000000) {
+      return res.status(400).json({ error: "Inserisci una quantità intera positiva." });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const product = await client.query("SELECT code,name,stock FROM products WHERE code=$1 AND active=TRUE FOR UPDATE", [code]);
+      if (!product.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "Prodotto non trovato o non attivo." }); }
+      if (quantity > product.rows[0].stock) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `Puoi segnalare al massimo ${product.rows[0].stock} pezzi: disponibilità attuale.` });
+      }
+      await client.query(
+        "INSERT INTO expired_product_reports(product_code,product_name,quantity,reported_by) VALUES($1,$2,$3,$4)",
+        [product.rows[0].code, product.rows[0].name, quantity, req.user.id]
+      );
+      await client.query("COMMIT");
+      res.status(201).json({ ok: true });
+    } catch (err) { await client.query("ROLLBACK"); throw err; }
+    finally { client.release(); }
+  } catch (err) { next(err); }
+});
+
+app.get("/api/expired-products", auth, warehouseReader, async (req, res, next) => {
+  try {
+    const r = await pool.query(`
+      SELECT e.id,e.product_code,e.product_name,e.quantity,e.reported_at,u.username AS reported_by_name
+      FROM expired_product_reports e LEFT JOIN app_users u ON u.id=e.reported_by
+      WHERE e.resolved_at IS NULL ORDER BY e.reported_at DESC
+    `);
+    res.json({ reports: r.rows });
+  } catch (err) { next(err); }
+});
+
+app.post("/api/expired-products/:id/resolve", auth, warehouseManager, async (req, res, next) => {
+  try {
+    const r = await pool.query(
+      "UPDATE expired_product_reports SET resolved_at=NOW(),resolved_by=$2 WHERE id=$1 AND resolved_at IS NULL RETURNING id",
+      [req.params.id, req.user.id]
+    );
+    if (!r.rowCount) return res.status(404).json({ error: "Segnalazione già gestita o non trovata." });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
 app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) => {
   try {
     const r = await pool.query("SELECT code,name,price,category,stock,active FROM products ORDER BY category, name");
