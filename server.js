@@ -93,7 +93,7 @@ async function initDb() {
       id BIGSERIAL PRIMARY KEY,
       username TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('admin','operatore','resocontista')),
+      role TEXT NOT NULL CHECK (role IN ('admin','operatore','resocontista','magazziniere')),
       active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -131,7 +131,7 @@ async function initDb() {
       discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0
     );
     ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
-    ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('admin','operatore','resocontista'));
+    ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('admin','operatore','resocontista','magazziniere'));
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_by BIGINT REFERENCES app_users(id);
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS void_reason TEXT;
@@ -208,11 +208,18 @@ function adminOnly(req, res, next) {
   if (req.user.role !== "admin") return res.status(403).json({ error: "Operazione riservata agli amministratori." });
   next();
 }
+// Permessi per ruolo: elenchi di ruoli AMMESSI (mai "tutti tranne"), così un ruolo nuovo parte senza accessi.
+const roleDenied = (res, message) => res.status(403).json({ error: message || "Operazione non consentita per il tuo ruolo." });
+// Cassa: vendite, apertura/chiusura, annulli.
 function cashierOnly(req, res, next) {
-  if (req.user.role === "resocontista") return res.status(403).json({ error: "Il ruolo Resocontista è in sola lettura." });
-  next();
+  if (["admin", "operatore"].includes(req.user.role)) return next();
+  roleDenied(res, req.user.role === "resocontista" ? "Il ruolo Resocontista è in sola lettura." : null);
 }
-function reportReader(req, res, next) { next(); }
+// Resoconti delle casse (elenco, transazioni, PDF, CSV).
+function reportReader(req, res, next) {
+  if (["admin", "operatore", "resocontista"].includes(req.user.role)) return next();
+  roleDenied(res);
+}
 async function activeCashSession(client = pool) {
   const r = await client.query("SELECT * FROM cash_sessions WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1");
   return r.rows[0] || null;
@@ -288,7 +295,13 @@ app.post("/api/logout", async (req, res, next) => {
 });
 
 app.get("/api/me", auth, (req, res) => res.json({ user: { username: req.user.username, role: req.user.role } }));
-app.get("/api/products", auth, cashierOnly, (req, res) => res.json({ products }));
+// Elenco per la cassa, con le scorte lette dal database al momento della richiesta.
+app.get("/api/products", auth, cashierOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT code,name,price,category,stock FROM products WHERE active ORDER BY id");
+    res.json({ products: r.rows.map(p => ({ code: p.code, name: p.name, price: Number(p.price), category: p.category, stock: p.stock })) });
+  } catch (err) { next(err); }
+});
 
 app.get("/api/ranking", auth, cashierOnly, async (req, res, next) => {
   try {
@@ -390,12 +403,23 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       [cash.id, req.user.id, paymentMethod, total]
     );
     for (const item of normalized) {
+      if (item.id) {
+        // Le scorte non scendono mai sotto zero: con 0 pezzi (o meno di quelli richiesti) la vendita è bloccata.
+        // Il controllo sta nello stesso UPDATE che scala, quindi vale anche se due casse vendono insieme.
+        const upd = await client.query("UPDATE products SET stock = stock - $2 WHERE id=$1 AND active AND stock >= $2 RETURNING stock", [item.id, item.quantity]);
+        if (!upd.rowCount) {
+          await client.query("ROLLBACK");
+          const left = await pool.query("SELECT stock FROM products WHERE id=$1 AND active", [item.id]);
+          const available = left.rowCount ? Math.max(0, left.rows[0].stock) : 0;
+          return res.status(409).json({ error: available > 0
+            ? `${item.name}: disponibili solo ${available} (ne hai richiesti ${item.quantity}). Vendita non registrata.`
+            : `${item.name}: esaurito o non disponibile. Vendita non registrata.` });
+        }
+      }
       await client.query(
         "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent,product_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
         [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount, item.id]
       );
-      // Scala il magazzino (la vendita non viene mai bloccata: la cassa deve poter lavorare sempre).
-      if (item.id) await client.query("UPDATE products SET stock = stock - $2 WHERE id=$1", [item.id, item.quantity]);
     }
     await client.query("COMMIT");
     res.json({ ok: true, total, change: paymentMethod === "Contanti" ? Math.round((Number(cashReceived) - total + Number.EPSILON) * 100) / 100 : 0 });
@@ -433,7 +457,7 @@ app.post("/api/cash/close/:id", auth, cashierOnly, async (req, res, next) => {
   } finally { client.release(); }
 });
 
-app.get("/api/reports", auth, async (req, res, next) => {
+app.get("/api/reports", auth, reportReader, async (req, res, next) => {
   try {
     const params = [];
     let where = "";
@@ -461,7 +485,7 @@ app.get("/api/reports", auth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-app.get("/api/reports/:id/sales", auth, async (req, res, next) => {
+app.get("/api/reports/:id/sales", auth, reportReader, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Cassa non valida." });
@@ -498,7 +522,7 @@ app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
     next(err);
   } finally { client.release(); }
 });
-app.get("/api/reports/:id.pdf", auth, async (req, res, next) => {
+app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Cassa non valida." });
@@ -761,7 +785,7 @@ app.get("/api/reports/:id.pdf", auth, async (req, res, next) => {
     doc.end();
   } catch(err) { next(err); }
 });
-app.get("/api/reports/:id.csv", auth, async (req, res, next) => {
+app.get("/api/reports/:id.csv", auth, reportReader, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Cassa non valida." });
@@ -823,7 +847,7 @@ app.post("/api/admin/users", auth, adminOnly, async (req, res, next) => {
   try {
     const username = String(req.body.username || "").trim().toLowerCase();
     const password = String(req.body.password || "");
-    const role = ["admin","operatore","resocontista"].includes(req.body.role) ? req.body.role : "operatore";
+    const role = ["admin","operatore","resocontista","magazziniere"].includes(req.body.role) ? req.body.role : "operatore";
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) return res.status(400).json({ error: "Username: 3-32 caratteri, lettere, numeri, punto, trattino o underscore." });
     if (password.length < 12) return res.status(400).json({ error: "La password deve avere almeno 12 caratteri." });
     const hash = await bcrypt.hash(password, 12);
@@ -876,10 +900,14 @@ app.get("/api/admin/cash-sessions", auth, adminOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// ---- Magazzino (solo amministratori) ----
-// La consultazione del magazzino è aperta ad admin e resocontista; ogni modifica resta solo admin.
+// ---- Magazzino ----
+// Consultazione: admin, resocontista (sola lettura) e magazziniere. Modifiche: solo admin e magazziniere.
 function warehouseReader(req, res, next) {
-  if (!["admin", "resocontista"].includes(req.user.role)) return res.status(403).json({ error: "Operazione non consentita per il tuo ruolo." });
+  if (!["admin", "resocontista", "magazziniere"].includes(req.user.role)) return roleDenied(res);
+  next();
+}
+function warehouseManager(req, res, next) {
+  if (!["admin", "magazziniere"].includes(req.user.role)) return roleDenied(res);
   next();
 }
 app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) => {
@@ -889,7 +917,7 @@ app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) =>
   } catch (err) { next(err); }
 });
 
-app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next) => {
+app.post("/api/admin/warehouse/products", auth, warehouseManager, async (req, res, next) => {
   try {
     const code = String(req.body.code || "").trim();
     const name = String(req.body.name || "").trim();
@@ -914,7 +942,7 @@ app.post("/api/admin/warehouse/products", auth, adminOnly, async (req, res, next
 });
 
 // Modifica di un prodotto esistente: nome, codice/barcode, prezzo, categoria, sospensione.
-app.patch("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, res, next) => {
+app.patch("/api/admin/warehouse/products/:code", auth, warehouseManager, async (req, res, next) => {
   try {
     const b = req.body || {};
     const sets = [], vals = [req.params.code];
@@ -952,7 +980,7 @@ app.patch("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, re
 });
 
 // Eliminazione definitiva dal catalogo. Lo storico vendite resta intatto (nome e codice sono copiati nelle righe di vendita).
-app.delete("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, res, next) => {
+app.delete("/api/admin/warehouse/products/:code", auth, warehouseManager, async (req, res, next) => {
   try {
     const r = await pool.query("DELETE FROM products WHERE code=$1 RETURNING code", [req.params.code]);
     if (!r.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
@@ -961,7 +989,7 @@ app.delete("/api/admin/warehouse/products/:code", auth, adminOnly, async (req, r
   } catch (err) { next(err); }
 });
 
-app.post("/api/admin/warehouse/products/:code/stock", auth, adminOnly, async (req, res, next) => {
+app.post("/api/admin/warehouse/products/:code/stock", auth, warehouseManager, async (req, res, next) => {
   try {
     const quantity = Number(req.body.quantity);
     if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 1000000) {
@@ -972,9 +1000,9 @@ app.post("/api/admin/warehouse/products/:code/stock", auth, adminOnly, async (re
       [req.params.code, quantity]
     );
     if (!r.rowCount) {
-      const exists = await pool.query("SELECT 1 FROM products WHERE code=$1", [req.params.code]);
+      const exists = await pool.query("SELECT stock FROM products WHERE code=$1", [req.params.code]);
       if (!exists.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
-      return res.status(400).json({ error: "La correzione porterebbe le scorte sotto zero." });
+      return res.status(400).json({ error: `Scorte attuali: ${exists.rows[0].stock}. Il risultato non può essere sotto zero.` });
     }
     res.json({ ok: true, stock: r.rows[0].stock });
   } catch (err) { next(err); }

@@ -147,3 +147,14 @@ body.report-view .report-row.warehouse-row > .stock-badge { display:inline-block
   body.report-view .sidebar-left { padding:10px; min-height:calc(100vh - 16px); }
   body.report-view #reportsPanel, body.report-view #warehousePanel { margin:10px 0; }
 }
+
+/* ---- Scorte in cassa e vista Magazziniere ---- */
+.product-btn:disabled { cursor:not-allowed; }
+.product-btn.sold-out { opacity:.45; border-style:dashed; }
+.product-btn.sold-out:hover { border-color:#2e3d59; transform:none; }
+.product-stock { margin-top:4px; font-size:.7rem; font-weight:bold; }
+.product-stock.out { color:#ff2a7a; }
+.product-stock.low { color:#ffb347; }
+.warehouse-hint { font-size:.8rem; margin:0 0 8px; }
+/* Il Magazziniere vede solo la gestione del magazzino */
+body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehouse-view .admin-only-section { display:none !important; }
