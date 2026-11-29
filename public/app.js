@@ -16,7 +16,17 @@ async function api(url, options={}) {
   if (!response.ok) throw new Error(data.error || "Errore nella richiesta.");
   return data;
 }
-function showError(message) { $("errorMsg").textContent = message || ""; }
+// Gli avvisi di errore della cassa compaiono in un pop-up rosso a tutto schermo, da chiudere con OK.
+// showError("") non fa nulla: serve solo dove prima ripuliva la riga di errore.
+function showError(message) {
+  if (!message) return;
+  $("alertMessage").textContent = message;
+  $("alertOverlay").classList.remove("hidden");
+  $("alertOk").focus();
+}
+function closeAlert() { $("alertOverlay").classList.add("hidden"); if (!$("posContainer").classList.contains("hidden")) $("barcodeScanInput").focus(); }
+$("alertOk").onclick = closeAlert;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("alertOverlay").classList.contains("hidden")) closeAlert(); });
 function totalCart() { return cart.reduce((sum, item) => sum + item.price * item.quantity * (1-item.discount/100), 0); }
 
 async function start() {

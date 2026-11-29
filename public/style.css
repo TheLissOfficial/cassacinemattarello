@@ -163,3 +163,10 @@ body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehou
 .btn-noi { width:100%; margin-top:8px; padding:10px; font-weight:bold; border:0; border-radius:4px; background:#8e5cf7; color:#fff; }
 .btn-noi:hover { background:#a27af9; }
 .noi-info { font-size:.75rem; margin-top:4px; }
+
+/* ---- Avviso di errore a tutto schermo ---- */
+.alert-overlay { position:fixed; inset:0; z-index:3000; background:#d0102f; display:flex; align-items:center; justify-content:center; padding:20px; }
+.alert-box { text-align:center; color:#fff; max-width:720px; width:100%; }
+.alert-icon { width:84px; height:84px; margin:0 auto 20px; border:6px solid #fff; border-radius:50%; font-size:3.2rem; font-weight:bold; line-height:72px; }
+.alert-message { font-size:clamp(1.4rem,4.5vw,2.4rem); font-weight:bold; line-height:1.25; margin-bottom:30px; overflow-wrap:anywhere; }
+.alert-ok { background:#fff; color:#d0102f; border:0; border-radius:8px; padding:16px 60px; font-size:1.4rem; font-weight:bold; min-width:200px; }
