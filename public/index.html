@@ -67,6 +67,8 @@
         <input id="newProductStock" type="number" step="1" min="0" placeholder="Quantità iniziale" value="0">
         <button class="btn-action">Crea prodotto</button>
       </form>
+      <h4>Segnalazioni prodotti scaduti</h4>
+      <div id="expiredProductReports" class="admin-list"></div>
       <div id="warehouseSummary" class="muted warehouse-summary"></div>
       <div class="muted warehouse-hint">Per aggiungere scorte scrivi un numero positivo; per toglierne (es. prodotti scaduti) un numero negativo, come -3. Le scorte non scendono mai sotto zero e a 0 il prodotto non si può vendere.</div>
       <div id="warehouseList" class="admin-list"></div>
@@ -110,6 +112,7 @@
         <div id="sessionTotal">Incasso totale: €0,00</div>
         <div class="sales-stats" id="salesStatsList">Nessuna vendita effettuata.</div>
       </div>
+      <button id="reportExpiredProduct" class="btn-action">Segnala prodotto scaduto</button>
       <button id="showRanking" class="btn-action">Classifica storica prodotti</button>
       <button id="showReports" class="btn-action">Resoconti casse</button>
       <div id="reportsPanel" class="ranking-panel hidden"></div>
@@ -155,6 +158,20 @@
         <div id="noiInfo" class="muted noi-info"></div>
       </div>
     </aside>
+  </div>
+  <div id="expiredProductModal" class="modal hidden">
+    <div class="modal-content">
+      <h3>Segnala prodotto scaduto</h3>
+      <label for="expiredProductSelect" class="muted">Prodotto</label>
+      <select id="expiredProductSelect" class="modal-input"></select>
+      <label for="expiredProductQuantity" class="muted">Quantità scaduta</label>
+      <input id="expiredProductQuantity" type="number" min="1" step="1" inputmode="numeric" class="modal-input" placeholder="Quantità">
+      <div id="expiredProductAvailability" class="muted"></div>
+      <div class="modal-buttons">
+        <button id="submitExpiredProduct" class="btn-success">Invia segnalazione</button>
+        <button id="cancelExpiredProduct" class="btn-danger">Annulla</button>
+      </div>
+    </div>
   </div>
   <div id="alertOverlay" class="alert-overlay hidden" role="alertdialog" aria-live="assertive">
     <div class="alert-box">
