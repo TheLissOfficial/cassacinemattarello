@@ -127,6 +127,17 @@ function processBarcode() {
   }
   input.focus();
 }
+// L'Invio non deve mai pagare o aggiungere nulla da solo: nella cassa serve solo alla pistola barcode.
+// (Un pulsante appena cliccato mantiene il focus e l'Invio lo ripremerebbe.)
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.target.id === "barcodeScanInput") return;
+  if (e.target.closest && e.target.closest("#posContainer") && e.target.matches("input, button, select")) e.preventDefault();
+}, true);
+// Dopo il clic su un pulsante della cassa il focus torna libero, così l'Invio non lo riattiva.
+$("posContainer").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (b && b.id !== "barcodeScanInput") setTimeout(() => b.blur(), 0);
+});
 $("barcodeScanInput").addEventListener("keydown", e => {
   const input = $("barcodeScanInput");
   if (e.key === "Enter" || e.key === "Tab") {
