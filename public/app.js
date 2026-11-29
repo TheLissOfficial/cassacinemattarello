@@ -16,7 +16,17 @@ async function api(url, options={}) {
   if (!response.ok) throw new Error(data.error || "Errore nella richiesta.");
   return data;
 }
-function showError(message) { $("errorMsg").textContent = message || ""; }
+// Gli avvisi di errore della cassa compaiono in un pop-up rosso a tutto schermo, da chiudere con OK.
+// showError("") non fa nulla: serve solo dove prima ripuliva la riga di errore.
+function showError(message) {
+  if (!message) return;
+  $("alertMessage").textContent = message;
+  $("alertOverlay").classList.remove("hidden");
+  $("alertOk").focus();
+}
+function closeAlert() { $("alertOverlay").classList.add("hidden"); if (!$("posContainer").classList.contains("hidden")) $("barcodeScanInput").focus(); }
+$("alertOk").onclick = closeAlert;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("alertOverlay").classList.contains("hidden")) closeAlert(); });
 function totalCart() { return cart.reduce((sum, item) => sum + item.price * item.quantity * (1-item.discount/100), 0); }
 
 async function start() {
@@ -212,7 +222,7 @@ async function pay(method) {
     const result = await api("/api/sales", { method:"POST", body:JSON.stringify({ paymentMethod:method, items, cashReceived }) });
     cart = []; $("cashInput").value = ""; renderCart(); await refreshCash();
     if (!simulationMode) refreshPosProducts().catch(() => {}); // aggiorna le scorte mostrate in cassa
-    if (method === "NOI") alert("Omaggio NOI registrato.");
+    if (method === "Staff") alert("Omaggio Staff registrato.");
     else if (method === "Contanti") {
       $("modalChangeAmount").textContent = money(result.change);
       $("changeModal").classList.remove("hidden");
@@ -225,9 +235,9 @@ async function pay(method) {
 $("payCash").onclick = () => pay("Contanti");
 $("payPos").onclick = () => pay("POS");
 $("payNoi").onclick = () => {
-  if (cart.some(i => i.ticket)) return showError("NOI vale solo per i prodotti, non per i biglietti.");
-  if (!confirm("Registrare questi prodotti come omaggio NOI (gratis, scalati dal magazzino)?")) return;
-  pay("NOI");
+  if (cart.some(i => i.ticket)) return showError("Staff vale solo per i prodotti, non per i biglietti.");
+  if (!confirm("Registrare questi prodotti come omaggio Staff (gratis, scalati dal magazzino)?")) return;
+  pay("Staff");
 };
 $("closeChange").onclick = () => $("changeModal").classList.add("hidden");
 
@@ -245,7 +255,7 @@ async function refreshCash() {
   }
   $("fundStatus").textContent = `Fondo cassa iniziale: ${money(data.cashSession.opening_fund)}`;
   $("sessionTotal").textContent = `Incasso cassa: ${money(data.totals.revenue)}`;
-  if (data.noi) $("noiInfo").textContent = `Omaggi NOI usati in questa cassa: ${data.noi.used} su ${data.noi.limit}`;
+  if (data.noi) $("noiInfo").textContent = `Omaggi Staff usati in questa cassa: ${data.noi.used} su ${data.noi.limit}`;
   $("salesStatsList").innerHTML = data.items.length ? data.items.map(x => `<div>• ${x.quantity} di ${esc(x.name)}</div>`).join("") : "Nessuna vendita effettuata.";
   $("barcodeScanInput").focus();
 }

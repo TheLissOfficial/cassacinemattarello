@@ -117,7 +117,7 @@ async function initDb() {
       id BIGSERIAL PRIMARY KEY,
       cash_session_id BIGINT NOT NULL REFERENCES cash_sessions(id),
       user_id BIGINT NOT NULL REFERENCES app_users(id),
-      payment_method TEXT NOT NULL CHECK (payment_method IN ('Contanti','POS','NOI')),
+      payment_method TEXT NOT NULL CHECK (payment_method IN ('Contanti','POS','Staff')),
       total NUMERIC(12,2) NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -133,7 +133,8 @@ async function initDb() {
     ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
     ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('admin','operatore','resocontista','magazziniere'));
     ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_payment_method_check;
-    ALTER TABLE sales ADD CONSTRAINT sales_payment_method_check CHECK (payment_method IN ('Contanti','POS','NOI'));
+    UPDATE sales SET payment_method='Staff' WHERE payment_method='NOI';
+    ALTER TABLE sales ADD CONSTRAINT sales_payment_method_check CHECK (payment_method IN ('Contanti','POS','Staff'));
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_at TIMESTAMPTZ;
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS voided_by BIGINT REFERENCES app_users(id);
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS void_reason TEXT;
@@ -239,9 +240,9 @@ function simulationFor(userId) {
 app.get("/api/sim/current",auth,adminOnly,(req,res)=>{
   const sim=simulationFor(req.user.id),active=!!sim.openedAt&&!sim.closedAt;
   const t=sim.sales.reduce((v,x)=>{v.revenue+=x.total;v[x.payment_method==="Contanti"?"cash":"pos"]+=x.total;v.transactions++;return v;},{revenue:0,cash:0,pos:0,transactions:0});
-  const noiUsed=sim.sales.filter(x=>x.payment_method==="NOI").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
+  const noiUsed=sim.sales.filter(x=>x.payment_method==="Staff").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
   const items={};sim.sales.forEach(x=>x.items.forEach(i=>items[i.name]=(items[i.name]||0)+i.quantity));
-  res.json({cashSession:active?{id:"SIM",opened_at:sim.openedAt,opening_fund:"250.00"}:null,totals:{revenue:t.revenue.toFixed(2),cash:t.cash.toFixed(2),pos:t.pos.toFixed(2),transactions:t.transactions},items:Object.entries(items).map(([name,quantity])=>({name,quantity})),noi:{used:noiUsed,limit:NOI_LIMIT}});
+  res.json({cashSession:active?{id:"SIM",opened_at:sim.openedAt,opening_fund:"250.00"}:null,totals:{revenue:t.revenue.toFixed(2),cash:t.cash.toFixed(2),pos:t.pos.toFixed(2),transactions:t.transactions},items:Object.entries(items).map(([name,quantity])=>({name,quantity})),noi:{used:noiUsed,limit:STAFF_LIMIT}});
 });
 app.post("/api/sim/open",auth,adminOnly,(req,res)=>{
   const sim=simulationFor(req.user.id);if(sim.openedAt&&!sim.closedAt)return res.status(409).json({error:"La simulazione è già aperta."});
@@ -250,13 +251,13 @@ app.post("/api/sim/open",auth,adminOnly,(req,res)=>{
 app.post("/api/sim/sales",auth,adminOnly,(req,res)=>{
   const sim=simulationFor(req.user.id);if(!sim.openedAt||sim.closedAt)return res.status(409).json({error:"Apri prima la cassa di simulazione."});
   const {paymentMethod,items,cashReceived}=req.body||{};
-  if(!["Contanti","POS","NOI"].includes(paymentMethod)||!Array.isArray(items)||!items.length||items.length>100)return res.status(400).json({error:"Dati di vendita non validi."});
-  const isNoi=paymentMethod==="NOI";
+  if(!["Contanti","POS","Staff"].includes(paymentMethod)||!Array.isArray(items)||!items.length||items.length>100)return res.status(400).json({error:"Dati di vendita non validi."});
+  const isNoi=paymentMethod==="Staff";
   if(isNoi){
-    if(items.some(i=>!i.code))return res.status(400).json({error:"NOI vale solo per i prodotti, non per i biglietti."});
-    const used=sim.sales.filter(x=>x.payment_method==="NOI").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
+    if(items.some(i=>!i.code))return res.status(400).json({error:"Staff vale solo per i prodotti, non per i biglietti."});
+    const used=sim.sales.filter(x=>x.payment_method==="Staff").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
     const asked=items.reduce((n,i)=>n+Number(i.quantity||0),0);
-    if(used+asked>NOI_LIMIT)return res.status(409).json({error:`NOI: in questa cassa ne restano ${Math.max(0,NOI_LIMIT-used)} su ${NOI_LIMIT}. Omaggio non registrato.`});
+    if(used+asked>STAFF_LIMIT)return res.status(409).json({error:`Staff: in questa cassa ne restano ${Math.max(0,STAFF_LIMIT-used)} su ${STAFF_LIMIT}. Omaggio non registrato.`});
   }
   let total=0;const normalized=[];
   for(const item of items){
@@ -313,8 +314,8 @@ app.get("/api/products", auth, cashierOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Omaggi per lo staff (pulsante NOI): al massimo 4 pezzi per ogni cassa, a prezzo zero.
-const NOI_LIMIT = 4;
+// Omaggi per lo staff (pulsante Staff): al massimo 4 pezzi per ogni cassa, a prezzo zero.
+const STAFF_LIMIT = 4;
 
 app.get("/api/ranking", auth, cashierOnly, async (req, res, next) => {
   try {
@@ -322,7 +323,7 @@ app.get("/api/ranking", auth, cashierOnly, async (req, res, next) => {
       SELECT si.product_code AS code, si.product_name AS name, SUM(si.quantity)::int AS quantity
       FROM sale_items si
       JOIN sales s ON s.id=si.sale_id
-      WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL AND s.payment_method <> 'NOI'
+      WHERE si.product_code IS NOT NULL AND s.voided_at IS NULL AND s.payment_method <> 'Staff'
       GROUP BY si.product_code, si.product_name
       ORDER BY SUM(si.quantity) DESC, si.product_name ASC
     `);
@@ -333,7 +334,7 @@ app.get("/api/ranking", auth, cashierOnly, async (req, res, next) => {
 app.get("/api/sales/current", auth, cashierOnly, async (req, res, next) => {
   try {
     const cash = await activeCashSession();
-    if (!cash) return res.json({ cashSession: null, totals: { revenue: "0.00", cash: "0.00", pos: "0.00", transactions: 0 }, items: [], noi: { used: 0, limit: NOI_LIMIT } });
+    if (!cash) return res.json({ cashSession: null, totals: { revenue: "0.00", cash: "0.00", pos: "0.00", transactions: 0 }, items: [], noi: { used: 0, limit: STAFF_LIMIT } });
     const totals = await pool.query(`
       SELECT COALESCE(SUM(total),0)::numeric(12,2) AS revenue,
         COALESCE(SUM(total) FILTER (WHERE payment_method='Contanti'),0)::numeric(12,2) AS cash,
@@ -346,8 +347,8 @@ app.get("/api/sales/current", auth, cashierOnly, async (req, res, next) => {
       FROM sale_items si JOIN sales s ON s.id=si.sale_id
       WHERE s.cash_session_id=$1 AND s.voided_at IS NULL GROUP BY si.product_name ORDER BY SUM(si.quantity) DESC
     `, [cash.id]);
-    const noi = await pool.query("SELECT COALESCE(SUM(si.quantity),0)::int AS used FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.cash_session_id=$1 AND s.payment_method='NOI' AND s.voided_at IS NULL", [cash.id]);
-    res.json({ cashSession: cash, totals: totals.rows[0], items: items.rows, noi: { used: noi.rows[0].used, limit: NOI_LIMIT } });
+    const noi = await pool.query("SELECT COALESCE(SUM(si.quantity),0)::int AS used FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.cash_session_id=$1 AND s.payment_method='Staff' AND s.voided_at IS NULL", [cash.id]);
+    res.json({ cashSession: cash, totals: totals.rows[0], items: items.rows, noi: { used: noi.rows[0].used, limit: STAFF_LIMIT } });
   } catch (err) { next(err); }
 });
 
@@ -374,10 +375,10 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
   const client = await pool.connect();
   try {
     const { paymentMethod, items, cashReceived } = req.body || {};
-    if (!["Contanti", "POS", "NOI"].includes(paymentMethod) || !Array.isArray(items) || !items.length || items.length > 100) {
+    if (!["Contanti", "POS", "Staff"].includes(paymentMethod) || !Array.isArray(items) || !items.length || items.length > 100) {
       return res.status(400).json({ error: "Dati di vendita non validi." });
     }
-    const isNoi = paymentMethod === "NOI";
+    const isNoi = paymentMethod === "Staff";
     let total = 0;
     let noiQuantity = 0;
     const normalized = [];
@@ -388,7 +389,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
         return res.status(400).json({ error: "Quantità o sconto non validi." });
       }
       if (isNoi) {
-        if (!item.code) return res.status(400).json({ error: "NOI vale solo per i prodotti, non per i biglietti." });
+        if (!item.code) return res.status(400).json({ error: "Staff vale solo per i prodotti, non per i biglietti." });
         noiQuantity += quantity;
       }
       let product;
@@ -407,7 +408,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       normalized.push({ id: product.id ?? null, code: product.code, name: product.name, quantity, unitPrice, discount });
     }
     total = Math.round((total + Number.EPSILON) * 100) / 100;
-    if (isNoi && noiQuantity > NOI_LIMIT) return res.status(400).json({ error: `NOI: massimo ${NOI_LIMIT} prodotti per cassa.` });
+    if (isNoi && noiQuantity > STAFF_LIMIT) return res.status(400).json({ error: `Staff: massimo ${STAFF_LIMIT} prodotti per cassa.` });
     if (paymentMethod === "Contanti") {
       const received = Number(cashReceived);
       if (!Number.isFinite(received) || received < total) return res.status(400).json({ error: "Contanti insufficienti o non validi." });
@@ -422,11 +423,11 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
     if (isNoi) {
       // Il lock evita che due casse superino insieme il limite di omaggi.
       await client.query("SELECT pg_advisory_xact_lock(72419382)");
-      const used = await client.query("SELECT COALESCE(SUM(si.quantity),0)::int AS used FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.cash_session_id=$1 AND s.payment_method='NOI' AND s.voided_at IS NULL", [cash.id]);
-      if (used.rows[0].used + noiQuantity > NOI_LIMIT) {
+      const used = await client.query("SELECT COALESCE(SUM(si.quantity),0)::int AS used FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.cash_session_id=$1 AND s.payment_method='Staff' AND s.voided_at IS NULL", [cash.id]);
+      if (used.rows[0].used + noiQuantity > STAFF_LIMIT) {
         await client.query("ROLLBACK");
-        const left = Math.max(0, NOI_LIMIT - used.rows[0].used);
-        return res.status(409).json({ error: `NOI: in questa cassa ne restano ${left} su ${NOI_LIMIT}. Omaggio non registrato.` });
+        const left = Math.max(0, STAFF_LIMIT - used.rows[0].used);
+        return res.status(409).json({ error: `Staff: in questa cassa ne restano ${left} su ${STAFF_LIMIT}. Omaggio non registrato.` });
       }
     }
     const sale = await client.query(
@@ -603,7 +604,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     const total = sum(valid,"total");
     const cashSales = valid.filter(x=>x.payment_method==="Contanti");
     const posSales = valid.filter(x=>x.payment_method==="POS");
-    const noiSales = valid.filter(x=>x.payment_method==="NOI");
+    const noiSales = valid.filter(x=>x.payment_method==="Staff");
     const cashTotal = sum(cashSales,"total");
     const posTotal = sum(posSales,"total");
     const grossTotal = sum(validItems,"gross_total");
@@ -753,7 +754,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     const pct=v=>total?((v/total)*100).toLocaleString("it-IT",{maximumFractionDigits:1})+"%":"0%";
     tableRow(["Contanti",String(cashSales.length),euro(cashTotal),pct(cashTotal)],payWidths);
     tableRow(["POS",String(posSales.length),euro(posTotal),pct(posTotal)],payWidths);
-    tableRow(["NOI (omaggi staff)",String(noiSales.length),euro(0),pct(0)],payWidths);
+    tableRow(["Staff (omaggi)",String(noiSales.length),euro(0),pct(0)],payWidths);
     tableRow(["TOTALE",String(valid.length),euro(total),pct(total)],payWidths,{bold:true,fill:paleBlue,height:24});
 
     section("Riepilogo per cassiere");

@@ -147,11 +147,17 @@
           <button class="btn-success" id="payCash">Paga contanti</button>
           <button class="btn-info" id="payPos">Paga POS</button>
         </div>
-        <button class="btn-noi" id="payNoi">NOI · omaggio staff</button>
+        <button class="btn-noi" id="payNoi">Staff · omaggio</button>
         <div id="noiInfo" class="muted noi-info"></div>
-        <div id="errorMsg" class="error-msg"></div>
       </div>
     </aside>
+  </div>
+  <div id="alertOverlay" class="alert-overlay hidden" role="alertdialog" aria-live="assertive">
+    <div class="alert-box">
+      <div class="alert-icon">!</div>
+      <div id="alertMessage" class="alert-message"></div>
+      <button id="alertOk" class="alert-ok">OK</button>
+    </div>
   </div>
   <script src="app.js"></script>
 </body>
