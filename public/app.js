@@ -49,8 +49,8 @@ async function start() {
     $("posContainer").classList.remove("hidden");
     $("currentUser").textContent = `👤 ${currentUser.username} (${roleLabel(currentUser.role)})`;
     const reportOnly = currentUser.role === "resocontista";
-    const canExportRanking = ["admin","resocontista"].includes(currentUser.role);
-    $("rankingExportActions").classList.toggle("hidden", !canExportRanking);
+    $("adminRankingExportActions").classList.toggle("hidden", currentUser.role !== "admin");
+    $("reportRankingExportActions").classList.toggle("hidden", currentUser.role !== "resocontista");
     simulationMode=false;
     $("simulationToggle").classList.toggle("hidden",currentUser.role!=="admin");
     $("simulationToggleClosed").classList.toggle("hidden",currentUser.role!=="admin");
@@ -335,8 +335,10 @@ async function downloadProductRanking(format) {
     URL.revokeObjectURL(url);
   } catch (err) { alert(err.message); }
 }
-$("downloadRankingPdf").onclick = () => downloadProductRanking("pdf");
-$("downloadRankingCsv").onclick = () => downloadProductRanking("csv");
+$("adminDownloadRankingPdf").onclick = () => downloadProductRanking("pdf");
+$("adminDownloadRankingCsv").onclick = () => downloadProductRanking("csv");
+$("reportDownloadRankingPdf").onclick = () => downloadProductRanking("pdf");
+$("reportDownloadRankingCsv").onclick = () => downloadProductRanking("csv");
 $("openCashButton").onclick = async () => {
   const button = $("openCashButton");
   button.disabled = true;
