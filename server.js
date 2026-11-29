@@ -220,7 +220,7 @@ function cashierOnly(req, res, next) {
 }
 // Resoconti delle casse (elenco, transazioni, PDF, CSV).
 function reportReader(req, res, next) {
-  if (["admin", "operatore", "resocontista"].includes(req.user.role)) return next();
+  if (["admin", "resocontista"].includes(req.user.role)) return next();
   roleDenied(res);
 }
 async function activeCashSession(client = pool) {
