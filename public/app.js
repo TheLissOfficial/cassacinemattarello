@@ -57,6 +57,7 @@ async function start() {
     document.body.classList.toggle("report-view", reportOnly);
     $("showReports").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
     $("showReportsClosed").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
+    $("reportExpiredProduct").classList.toggle("hidden", currentUser.role !== "operatore");
     if (reportOnly) {
       $("reportsPanel").classList.remove("hidden");
       $("warehousePanel").classList.remove("hidden");
@@ -461,8 +462,55 @@ async function refreshPosProducts() {
   products = (await api("/api/products")).products;
   renderProducts();
 }
+async function refreshExpiredProductReports() {
+  const panel = $("expiredProductReports");
+  if (!panel) return;
+  try {
+    const data = await api("/api/expired-products");
+    panel.innerHTML = data.reports.length ? data.reports.map(r => `
+      <div class="admin-row">
+        <span><b>${esc(r.product_name)}</b> · Barcode: ${esc(r.product_code)} · <b>${r.quantity} scaduti</b><br><small class="muted">Segnalato da ${esc(r.reported_by_name || "Cassiere")} · ${new Date(r.reported_at).toLocaleString("it-IT")}</small></span>
+        <button class="btn-success" data-resolve-expired="${r.id}">Segna gestita</button>
+      </div>`).join("") : '<p class="muted">Nessuna segnalazione aperta.</p>';
+  } catch (err) { panel.textContent = err.message; }
+}
+$("expiredProductReports").addEventListener("click", async e => {
+  const button = e.target.closest("[data-resolve-expired]");
+  if (!button) return;
+  if (!confirm("Confermi che i prodotti scaduti sono già stati tolti manualmente dal magazzino?")) return;
+  try { await api(`/api/expired-products/${button.dataset.resolveExpired}/resolve`, { method:"POST", body:"{}" }); await refreshExpiredProductReports(); }
+  catch (err) { alert(err.message); }
+});
+$("reportExpiredProduct").onclick = () => {
+  const select = $("expiredProductSelect");
+  select.innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.name)} · disponibili: ${p.stock}</option>`).join("");
+  $("expiredProductQuantity").value = "";
+  $("expiredProductQuantity").max = products[0]?.stock || 0;
+  $("expiredProductAvailability").textContent = products.length ? `Disponibili: ${products[0].stock}` : "Nessun prodotto disponibile.";
+  $("expiredProductModal").classList.remove("hidden");
+};
+$("expiredProductSelect").addEventListener("change", () => {
+  const p = products.find(x => x.code === $("expiredProductSelect").value);
+  $("expiredProductQuantity").value = "";
+  $("expiredProductQuantity").max = p?.stock || 0;
+  $("expiredProductAvailability").textContent = p ? `Disponibili: ${p.stock}` : "";
+});
+$("cancelExpiredProduct").onclick = () => $("expiredProductModal").classList.add("hidden");
+$("submitExpiredProduct").onclick = async () => {
+  const product = products.find(p => p.code === $("expiredProductSelect").value);
+  const quantity = Number($("expiredProductQuantity").value);
+  if (!product || !Number.isInteger(quantity) || quantity <= 0 || quantity > product.stock) {
+    return showError(`Inserisci una quantità intera da 1 a ${product?.stock ?? 0}.`);
+  }
+  try {
+    await api("/api/expired-products", { method:"POST", body:JSON.stringify({ code:product.code, quantity }) });
+    $("expiredProductModal").classList.add("hidden");
+    showError("Segnalazione inviata. Il magazzino e il totale della cassa non sono stati modificati.");
+  } catch (err) { showError(err.message); }
+};
 async function refreshAdmin() {
   await refreshWarehouse();
+  await refreshExpiredProductReports();
   if (currentUser.role === "magazziniere") return; // account e storico casse sono solo per gli admin
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
