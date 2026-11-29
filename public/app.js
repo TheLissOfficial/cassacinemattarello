@@ -49,6 +49,8 @@ async function start() {
     $("posContainer").classList.remove("hidden");
     $("currentUser").textContent = `👤 ${currentUser.username} (${roleLabel(currentUser.role)})`;
     const reportOnly = currentUser.role === "resocontista";
+    const canExportRanking = ["admin","resocontista"].includes(currentUser.role);
+    $("rankingExportActions").classList.toggle("hidden", !canExportRanking);
     simulationMode=false;
     $("simulationToggle").classList.toggle("hidden",currentUser.role!=="admin");
     $("simulationToggleClosed").classList.toggle("hidden",currentUser.role!=="admin");
@@ -298,17 +300,43 @@ $("reportsPanel").addEventListener("click", async e => {
     try { const response=await fetch(API_BASE+"/api/reports/"+download.dataset.reportId+".csv",{headers:authToken?{Authorization:"Bearer "+authToken}:{}}); if(!response.ok) throw new Error("Download non riuscito."); const blob=await response.blob(); const url=URL.createObjectURL(blob); const link=document.createElement("a"); link.href=url; link.download="resoconto-cassa-"+download.dataset.reportId+".csv"; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url); } catch(err) { alert(err.message); }
   }
 });
-$("showRanking").onclick = async () => {
+async function loadProductRanking() {
   const panel = $("rankingPanel");
-  panel.classList.toggle("hidden");
-  if (panel.classList.contains("hidden")) return;
+  panel.classList.remove("hidden");
+  panel.textContent = "Caricamento classifica...";
   try {
     const data = await api("/api/ranking");
-    panel.innerHTML = `<strong>Classifica storica (unità vendute)</strong>` + (data.ranking.length
+    panel.innerHTML = `<strong>Classifica storica (unità vendute, inclusi gli omaggi Staff; escluse le vendite annullate)</strong>` + (data.ranking.length
       ? data.ranking.map((x,i) => `<div class="ranking-row"><span>${i+1}. ${esc(x.name)}</span><b>${x.quantity}</b></div>`).join("")
       : `<p>Nessuna vendita registrata.</p>`);
   } catch (err) { panel.textContent = err.message; }
+}
+$("showRanking").onclick = async () => {
+  const panel = $("rankingPanel");
+  if (!panel.classList.contains("hidden")) { panel.classList.add("hidden"); return; }
+  await loadProductRanking();
 };
+async function downloadProductRanking(format) {
+  try {
+    const response = await fetch(API_BASE + "/api/ranking." + format, {headers:authToken ? {Authorization:"Bearer "+authToken} : {}});
+    if (!response.ok) {
+      let message = "Download classifica non riuscito.";
+      try { message = (await response.json()).error || message; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "classifica-prodotti." + format;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) { alert(err.message); }
+}
+$("downloadRankingPdf").onclick = () => downloadProductRanking("pdf");
+$("downloadRankingCsv").onclick = () => downloadProductRanking("csv");
 $("openCashButton").onclick = async () => {
   const button = $("openCashButton");
   button.disabled = true;
