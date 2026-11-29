@@ -158,3 +158,8 @@ body.report-view .report-row.warehouse-row > .stock-badge { display:inline-block
 .warehouse-hint { font-size:.8rem; margin:0 0 8px; }
 /* Il Magazziniere vede solo la gestione del magazzino */
 body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehouse-view .admin-only-section { display:none !important; }
+
+/* ---- Omaggi staff (NOI) ---- */
+.btn-noi { width:100%; margin-top:8px; padding:10px; font-weight:bold; border:0; border-radius:4px; background:#8e5cf7; color:#fff; }
+.btn-noi:hover { background:#a27af9; }
+.noi-info { font-size:.75rem; margin-top:4px; }

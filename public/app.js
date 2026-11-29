@@ -127,6 +127,17 @@ function processBarcode() {
   }
   input.focus();
 }
+// L'Invio non deve mai pagare o aggiungere nulla da solo: nella cassa serve solo alla pistola barcode.
+// (Un pulsante appena cliccato mantiene il focus e l'Invio lo ripremerebbe.)
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.target.id === "barcodeScanInput") return;
+  if (e.target.closest && e.target.closest("#posContainer") && e.target.matches("input, button, select")) e.preventDefault();
+}, true);
+// Dopo il clic su un pulsante della cassa il focus torna libero, così l'Invio non lo riattiva.
+$("posContainer").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (b && b.id !== "barcodeScanInput") setTimeout(() => b.blur(), 0);
+});
 $("barcodeScanInput").addEventListener("keydown", e => {
   const input = $("barcodeScanInput");
   if (e.key === "Enter" || e.key === "Tab") {
@@ -201,7 +212,8 @@ async function pay(method) {
     const result = await api("/api/sales", { method:"POST", body:JSON.stringify({ paymentMethod:method, items, cashReceived }) });
     cart = []; $("cashInput").value = ""; renderCart(); await refreshCash();
     if (!simulationMode) refreshPosProducts().catch(() => {}); // aggiorna le scorte mostrate in cassa
-    if (method === "Contanti") {
+    if (method === "NOI") alert("Omaggio NOI registrato.");
+    else if (method === "Contanti") {
       $("modalChangeAmount").textContent = money(result.change);
       $("changeModal").classList.remove("hidden");
     } else alert(`Pagamento POS di ${money(result.total)} registrato.`);
@@ -212,6 +224,11 @@ async function pay(method) {
 }
 $("payCash").onclick = () => pay("Contanti");
 $("payPos").onclick = () => pay("POS");
+$("payNoi").onclick = () => {
+  if (cart.some(i => i.ticket)) return showError("NOI vale solo per i prodotti, non per i biglietti.");
+  if (!confirm("Registrare questi prodotti come omaggio NOI (gratis, scalati dal magazzino)?")) return;
+  pay("NOI");
+};
 $("closeChange").onclick = () => $("changeModal").classList.add("hidden");
 
 async function refreshCash() {
@@ -228,6 +245,7 @@ async function refreshCash() {
   }
   $("fundStatus").textContent = `Fondo cassa iniziale: ${money(data.cashSession.opening_fund)}`;
   $("sessionTotal").textContent = `Incasso cassa: ${money(data.totals.revenue)}`;
+  if (data.noi) $("noiInfo").textContent = `Omaggi NOI usati in questa cassa: ${data.noi.used} su ${data.noi.limit}`;
   $("salesStatsList").innerHTML = data.items.length ? data.items.map(x => `<div>• ${x.quantity} di ${esc(x.name)}</div>`).join("") : "Nessuna vendita effettuata.";
   $("barcodeScanInput").focus();
 }
