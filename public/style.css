@@ -173,3 +173,6 @@ body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehou
 
 .brand-logo { width: min(190px, 65vw); aspect-ratio: 1; margin: 0 auto 18px; background: #0b0f19 url('img/logo.jpg') center / contain no-repeat; border-radius: 12px; }
 .cash-open-card .brand-logo { width: min(220px, 45vw); margin-bottom: 22px; }
+
+#expiredProductReports { margin:8px 0 16px; }
+#expiredProductSelect { color:#fff; background:#1c2538; }
