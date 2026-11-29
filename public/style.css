@@ -176,3 +176,17 @@ body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehou
 
 #expiredProductReports { margin:8px 0 16px; }
 #expiredProductSelect { color:#fff; background:#1c2538; }
+
+/* ---- Cassiere da telefono: prodotti e carrello in alto, strumenti in fondo ---- */
+@media(max-width:640px) {
+  body:not(.report-view) .main-center { order:1; min-height:0; }
+  body:not(.report-view) .sidebar-right { order:2; min-height:0; }
+  body:not(.report-view) .sidebar-left { order:3; }
+  .cart-table button { min-width:32px; min-height:36px; font-size:1rem; }
+  .cart-table td, .cart-table th { padding:6px 3px; font-size:.85rem; }
+  .cart-table td:nth-child(2), .cart-table td:nth-child(4), .cart-table td:nth-child(3) { white-space:nowrap; }
+  .payment-buttons button, .btn-noi { min-height:48px; font-size:1rem; }
+  #cashInput, #barcodeScanInput, #ticketPriceInput { min-height:44px; font-size:1rem; }
+  .sidebar-left .btn-action, .sidebar-left .btn-danger { min-height:44px; }
+  .alert-ok { width:100%; }
+}
