@@ -306,7 +306,7 @@ async function loadProductRanking() {
   panel.textContent = "Caricamento classifica...";
   try {
     const data = await api("/api/ranking");
-    panel.innerHTML = `<strong>Classifica storica (unità vendute, inclusi gli omaggi Staff; escluse le vendite annullate)</strong>` + (data.ranking.length
+    panel.innerHTML = `<strong>Classifica storica (unità vendute; omaggi Staff esclusi; vendite annullate escluse)</strong>` + (data.ranking.length
       ? data.ranking.map((x,i) => `<div class="ranking-row"><span>${i+1}. ${esc(x.name)}</span><b>${x.quantity}</b></div>`).join("")
       : `<p>Nessuna vendita registrata.</p>`);
   } catch (err) { panel.textContent = err.message; }
