@@ -319,10 +319,10 @@ function renderWarehouse() {
     if (p.code === editingCode) {
       return `<div class="admin-row edit-row">
         <span class="edit-fields">
-          <input data-edit="name" value="${esc(p.name)}" placeholder="Nome" maxlength="60">
-          <input data-edit="code" value="${esc(p.code)}" placeholder="Codice / barcode" maxlength="40">
-          <input data-edit="price" type="number" step="0.01" min="0" value="${p.price}" placeholder="Prezzo €">
-          <input data-edit="category" list="productCategories" value="${esc(p.category)}" placeholder="Categoria" maxlength="30">
+          <label>Nome<input data-edit="name" value="${esc(p.name)}" placeholder="Nome" maxlength="60"></label>
+          <label>Codice / barcode<input data-edit="code" value="${esc(p.code)}" placeholder="Codice / barcode" maxlength="40" inputmode="numeric"></label>
+          <label>Prezzo €<input data-edit="price" type="number" step="0.01" min="0" inputmode="decimal" value="${p.price}" placeholder="Prezzo €"></label>
+          <label>Categoria<input data-edit="category" list="productCategories" value="${esc(p.category)}" placeholder="Categoria" maxlength="30"></label>
         </span>
         <span class="stock-form">
           <button class="btn-action" data-save-product="${esc(p.code)}">Salva</button>
@@ -357,7 +357,7 @@ async function loadWarehouseReadOnly() {
     panel.innerHTML = `<strong>Magazzino</strong><div class="muted warehouse-summary">${list.length} prodotti · ${totalUnits} unità totali (prodotti attivi)</div>` + (list.length
       ? list.map(p => {
           const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
-          return `<div class="report-row${p.active ? "" : " suspended"}"><span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span><span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span></div>`;
+          return `<div class="report-row warehouse-row${p.active ? "" : " suspended"}"><span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span><span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span></div>`;
         }).join("")
       : "<p>Nessun prodotto in magazzino.</p>");
   } catch (err) { panel.textContent = err.message; }

@@ -102,3 +102,48 @@ body.cash-closed #posContainer > :not(#cashOpenScreen) { display:none !important
 body.cash-closed .cash-open-screen { display:flex; }
 
 .simulation-banner{padding:12px;border:2px solid #00d2d3;border-radius:8px;background:#102b35;color:#8ff7ef;text-align:center;font-weight:800;font-size:.82rem;}
+
+/* ---- Ottimizzazione mobile: pannello admin e vista Resocontista ---- */
+.edit-fields label { display:flex; flex-direction:column; gap:3px; font-size:.72rem; color:#00d2d3; min-width:0; }
+.new-user-form + .admin-list, .new-product-form + .admin-list { margin-top:10px; }
+.warehouse-row.suspended { opacity:.65; }
+body.report-view .report-row.warehouse-row { flex-wrap:nowrap; align-items:center; }
+.warehouse-row > span:first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+body.report-view .report-row.warehouse-row > .stock-badge { display:inline-block; flex:none; }
+
+@media(max-width:640px) {
+  /* 16px nei campi: evita lo zoom automatico di iOS quando si tocca un campo */
+  input, select { font-size:16px; }
+  .modal { padding:8px; }
+
+  /* Pannello admin: più spazio utile, intestazione sempre visibile (il tasto Chiudi non sparisce scorrendo) */
+  .admin-modal { padding:0 14px 14px; max-height:calc(100vh - 16px); max-height:calc(100dvh - 16px); }
+  .admin-heading { position:sticky; top:0; z-index:3; margin:0 -14px; padding:12px 14px; background:#141a28; border-bottom:1px solid #222d42; }
+  .admin-modal h4 { margin:18px 0 8px; }
+  .admin-modal input, .admin-modal select { min-height:44px; }
+  .admin-modal button, body.report-view button, .report-row button, .sale-row button { min-height:44px; }
+  .new-user-form, .new-product-form { gap:10px; }
+
+  /* Righe: testo a tutta larghezza, poi i pulsanti in una riga ordinata e facili da toccare */
+  .admin-row { flex-direction:column; align-items:stretch; gap:10px; padding:12px; }
+  .admin-row > span:last-child:not(.stock-form) { display:flex; gap:10px; }
+  .admin-row > span:last-child:not(.stock-form) > button, .admin-row > button { flex:1; }
+  .admin-row > span.stock-form { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; justify-content:stretch; }
+  .stock-form > .stock-badge { grid-column:span 1; align-self:center; min-width:0; padding:2px 4px; }
+  .stock-form > input { grid-column:span 3; width:100%; min-width:0; }
+  .stock-form > button { grid-column:span 2; padding:7px 4px; }
+  .admin-row.edit-row > span.stock-form { grid-template-columns:1fr 1fr; }
+  .admin-row.edit-row > span.stock-form > button { grid-column:auto; }
+  .edit-fields { grid-template-columns:1fr; min-width:0; gap:10px; }
+
+  /* Resoconti e Resocontista */
+  .ranking-panel { max-height:60vh; padding:6px; }
+  .report-row { flex-wrap:wrap; align-items:flex-start; }
+  .report-row > span:last-child:not(.stock-badge) { display:flex; flex-wrap:wrap; gap:8px; width:100%; }
+  .report-row > span:last-child:not(.stock-badge) > button { flex:1 1 90px; }
+  .sale-list { margin:6px 0 12px; padding:6px; }
+  .sale-row { flex-wrap:wrap; }
+  body.report-view .pos-container { padding:8px; }
+  body.report-view .sidebar-left { padding:10px; min-height:calc(100vh - 16px); }
+  body.report-view #reportsPanel, body.report-view #warehousePanel { margin:10px 0; }
+}
