@@ -10,14 +10,8 @@ const { Pool } = require("pg");
 const PDFDocument = require("pdfkit");
 
 function getBrandLogoBuffer() {
-  try {
-    const css = fs.readFileSync(path.join(__dirname, "public", "style.css"), "utf8");
-    const match = css.match(/\\.brand-logo\\s*\\{[^}]*url\\(['"]data:image\\/webp;base64,([^'"]+)['"]\\)/s);
-    return match ? Buffer.from(match[1], "base64") : null;
-  } catch (err) {
-    console.warn("Logo PDF non disponibile:", err.message);
-    return null;
-  }
+  const logoPath = path.join(__dirname, "public", "img", "logo.jpg");
+  return fs.existsSync(logoPath) ? logoPath : null;
 }
 
 const app = express();
