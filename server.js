@@ -11,7 +11,18 @@ const PDFDocument = require("pdfkit");
 
 function getBrandLogoBuffer() {
   const logoPath = path.join(__dirname, "public", "img", "logo.jpg");
-  return fs.existsSync(logoPath) ? logoPath : null;
+  try {
+    if (!fs.existsSync(logoPath)) return null;
+    const header = Buffer.alloc(8);
+    const fd = fs.openSync(logoPath, "r");
+    try { fs.readSync(fd, header, 0, 8, 0); } finally { fs.closeSync(fd); }
+    const isJpeg = header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+    const isPng = header.equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+    return isJpeg || isPng ? logoPath : null;
+  } catch (err) {
+    console.warn("Logo PDF non disponibile:", err.message);
+    return null;
+  }
 }
 
 const app = express();
@@ -363,7 +374,10 @@ app.get("/api/ranking.pdf", auth, reportReader, async (req, res, next) => {
     const left=42, width=511, navy="#172B46", muted="#5C6878";
     doc.rect(0,0,595,88).fill(navy);
     const brandLogo = getBrandLogoBuffer();
-    if (brandLogo) doc.image(brandLogo,left,10,{fit:[76,68]});
+    if (brandLogo) {
+      try { doc.image(brandLogo,left,10,{fit:[76,68]}); }
+      catch (err) { console.warn("Logo PDF ignorato:", err.message); }
+    }
     const headingLeft = brandLogo ? left+88 : left;
     doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",headingLeft,19);
     doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("CLASSIFICA STORICA PRODOTTI",headingLeft,47);
@@ -760,7 +774,10 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
 
     doc.rect(0,0,595,88).fill(navy);
     const brandLogo = getBrandLogoBuffer();
-    if (brandLogo) doc.image(brandLogo,left,10,{fit:[76,68]});
+    if (brandLogo) {
+      try { doc.image(brandLogo,left,10,{fit:[76,68]}); }
+      catch (err) { console.warn("Logo PDF ignorato:", err.message); }
+    }
     const headingLeft = brandLogo ? left+88 : left;
     doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(19).text("CINEMATTA POS",headingLeft,19);
     doc.font("Helvetica").fontSize(10).fillColor("#E0E8F1").text("RESOCONTO DI CASSA",headingLeft,46);
