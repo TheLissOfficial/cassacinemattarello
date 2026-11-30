@@ -204,14 +204,18 @@ $("cartTableBody").addEventListener("click", e => {
   if (action === "remove") cart.splice(i,1);
   if (action === "discount") {
     discountIndex = i; $("discountInputVal").value = cart[i].discount || 10;
+    $("discountReasonInput").value = cart[i].discountReason || "";
     $("discountModal").classList.remove("hidden"); return;
   }
   renderCart();
 });
 $("confirmDiscount").onclick = () => {
   const val = Number($("discountInputVal").value);
+  const reason = $("discountReasonInput").value.trim();
   if (!Number.isFinite(val) || val < 0 || val > 100 || discountIndex === null) return alert("Sconto non valido.");
+  if (val > 0 && !reason) return alert("Inserisci la motivazione dello sconto.");
   cart[discountIndex].discount = val;
+  cart[discountIndex].discountReason = val > 0 ? reason : "";
   discountIndex = null; $("discountModal").classList.add("hidden"); renderCart();
 };
 $("cancelDiscount").onclick = () => $("discountModal").classList.add("hidden");
@@ -221,7 +225,7 @@ async function pay(method) {
   try {
     const items = cart.map(item => ({
       code:item.code || null, ticket:Boolean(item.ticket), price:item.ticket ? item.price : undefined,
-      quantity:item.quantity, discount:item.discount
+      quantity:item.quantity, discount:item.discount, discountReason:item.discountReason || ""
     }));
     const result = await api("/api/sales", { method:"POST", body:JSON.stringify({ paymentMethod:method, items, cashReceived }) });
     cart = []; $("cashInput").value = ""; renderCart(); await refreshCash();
