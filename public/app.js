@@ -304,7 +304,7 @@ $("reportsPanel").addEventListener("click", async e => {
   const deleteReport=e.target.closest("button[data-delete-report]");
   if(show) {
     const id=show.dataset.sales, box=$("sales-"+id); box.classList.toggle("hidden"); if(box.classList.contains("hidden")) return;
-    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}<br><small>${esc(x.items||"")}${x.voided_at?" · ANNULLATA":""}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option><option value="Staff" ${x.payment_method==="Staff"?"selected":""}>Staff</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
+    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}<br><small>${esc(x.items||"")}${x.voided_at?" · ANNULLATA":""}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" && x.payment_method!=="Staff" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
     return;
   }
   if(cancel) { if(!confirm("Annullare questa vendita? Sarà esclusa da incassi e classifica.")) return; const reason=prompt("Motivo (facoltativo):")||"Annullata"; try { await api("/api/sales/"+cancel.dataset.voidSale+"/void",{method:"POST",body:JSON.stringify({reason})}); await loadReports(); await refreshCash(); } catch(err) { alert(err.message); } return; }
@@ -446,7 +446,7 @@ function renderWarehouse() {
           <button class="btn-danger" data-cancel-edit="1">Annulla</button>
         </span></div>`;
     }
-    const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
+    const cls = p.stock <= 0 ? "empty" : p.stock <= 10 ? "low" : "";
     return `<div class="admin-row${p.active ? "" : " suspended"}">
       <span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span>
       <span class="stock-form">
@@ -474,7 +474,7 @@ async function loadWarehouseReadOnly() {
     const totalUnits = list.filter(p => p.active).reduce((s, p) => s + p.stock, 0);
     panel.innerHTML = `<strong>Magazzino</strong><div class="muted warehouse-summary">${list.length} prodotti · ${totalUnits} unità totali (prodotti attivi)</div>` + (list.length
       ? list.map(p => {
-          const cls = p.stock <= 0 ? "empty" : p.stock <= 5 ? "low" : "";
+          const cls = p.stock <= 0 ? "empty" : p.stock <= 10 ? "low" : "";
           return `<div class="report-row warehouse-row${p.active ? "" : " suspended"}"><span><b>${esc(p.name)}</b>${p.active ? "" : ` <span class="suspended-tag">SOSPESO</span>`} · ${esc(p.category)} · ${money(p.price)}<br><small class="muted">Codice: ${esc(p.code)}</small></span><span class="stock-badge ${cls}" title="Unità in magazzino">${p.stock}</span></div>`;
         }).join("")
       : "<p>Nessun prodotto in magazzino.</p>");
@@ -540,7 +540,7 @@ async function refreshAdmin() {
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
     <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
-    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
+    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}" data-username="${esc(u.username)}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
     <span><button class="btn-action" data-admin-sales="${c.id}">Transazioni</button> ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</span></div>
@@ -688,11 +688,24 @@ $("warehouseList").addEventListener("click", async e => {
     await refreshWarehouse();
   } catch (err) { alert(err.message); }
 });
+let passwordUserId = null;
+$("cancelPasswordChange").onclick = () => { $("passwordModal").classList.add("hidden"); $("newPasswordA").value = ""; $("newPasswordB").value = ""; passwordUserId = null; };
+$("passwordForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = $("newPasswordA").value, b = $("newPasswordB").value;
+  if (a.length < 12) return alert("La nuova password deve avere almeno 12 caratteri.");
+  if (a !== b) return alert("Le due password non coincidono.");
+  try {
+    await api(`/api/admin/users/${passwordUserId}/password`, { method:"PATCH", body:JSON.stringify({ newPassword:a }) });
+    $("cancelPasswordChange").onclick();
+    alert("Password aggiornata. L’utente dovrà accedere di nuovo.");
+  } catch (err) { alert(err.message); }
+});
 $("adminUsers").addEventListener("click", async e => {
   const del=e.target.closest("button[data-delete-user]");
   if(del){const id=del.dataset.deleteUser;const checks=["Confermi di voler eliminare questo account? (1/4)","Lo storico rimarrà conservato, ma l’account non sarà più accessibile. (2/4)","Confermi che l’account è già disattivato? (3/4)","ULTIMA CONFERMA: eliminare definitivamente l’account? (4/4)"];for(const q of checks){if(!confirm(q))return;}try{await api(`/api/admin/users/${id}`,{method:"DELETE"});await refreshAdmin();alert("Account eliminato. Lo storico è stato conservato.");}catch(err){alert(err.message);}return;}
   const passwordButton=e.target.closest("button[data-password-user]");
-  if(passwordButton){const password=prompt("Nuova password (almeno 12 caratteri). La password attuale non è visibile.");if(password===null)return;try{await api(`/api/admin/users/${passwordButton.dataset.passwordUser}/password`,{method:"PATCH",body:JSON.stringify({newPassword:password})});alert("Password aggiornata. L’utente dovrà accedere di nuovo.");}catch(err){alert(err.message);}return;}
+  if(passwordButton){passwordUserId=passwordButton.dataset.passwordUser;$("passwordUserLabel").textContent=passwordButton.dataset.username||"";$("newPasswordA").value="";$("newPasswordB").value="";$("passwordModal").classList.remove("hidden");$("newPasswordA").focus();return;}
   const b = e.target.closest("button[data-user-id]");
   if (!b) return;
   try {

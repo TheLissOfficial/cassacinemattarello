@@ -166,6 +166,7 @@ async function initDb() {
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS cash_received NUMERIC(12,2) NOT NULL DEFAULT 0;
     ALTER TABLE sales ADD COLUMN IF NOT EXISTS cash_change NUMERIC(12,2) NOT NULL DEFAULT 0;
     ALTER TABLE app_users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+    UPDATE sales SET cash_received=total WHERE payment_method='Contanti' AND cash_received=0 AND total>0;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS product_id BIGINT;
     CREATE TABLE IF NOT EXISTS expired_product_reports (
       id BIGSERIAL PRIMARY KEY,
@@ -639,14 +640,26 @@ app.get("/api/reports/:id/sales", auth, reportReader, async (req, res, next) => 
   } catch (err) { next(err); }
 });
 app.patch("/api/admin/sales/:id/payment-method",auth,adminOnly,async(req,res,next)=>{
+ const client=await pool.connect();
  try{
   const id=Number(req.params.id),method=String(req.body.paymentMethod||"");
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Transazione non valida."});
-  if(!["Contanti","POS","Staff"].includes(method))return res.status(400).json({error:"Modalità di pagamento non valida."});
-  const r=await pool.query("UPDATE sales SET payment_method=$2,cash_received=CASE WHEN $2='Contanti' THEN total ELSE 0 END,cash_change=0 WHERE id=$1 AND voided_at IS NULL RETURNING id",[id,method]);
-  if(!r.rowCount)return res.status(404).json({error:"Transazione non trovata o già annullata."});
+  if(!["Contanti","POS"].includes(method))return res.status(400).json({error:"Si può scegliere solo Contanti o POS."});
+  await client.query("BEGIN");
+  const sale=await client.query("SELECT id,cash_session_id,payment_method FROM sales WHERE id=$1 AND voided_at IS NULL FOR UPDATE",[id]);
+  if(!sale.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Transazione non trovata o già annullata."});}
+  // Gli omaggi Staff hanno totale 0 e scalano il limite per cassa: non si convertono né da né verso Staff.
+  if(sale.rows[0].payment_method==="Staff"){await client.query("ROLLBACK");return res.status(409).json({error:"Un omaggio Staff non può cambiare modalità di pagamento."});}
+  await client.query("UPDATE sales SET payment_method=$2,cash_received=CASE WHEN $2='Contanti' THEN total ELSE 0 END,cash_change=0 WHERE id=$1",[id,method]);
+  // Se la cassa è già chiusa, i totali Contanti/POS salvati alla chiusura vanno ricalcolati.
+  await client.query(`UPDATE cash_sessions c SET
+      closing_cash=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='Contanti'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL),
+      closing_pos=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='POS'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL)
+    WHERE c.id=$1 AND c.closed_at IS NOT NULL`,[sale.rows[0].cash_session_id]);
+  await client.query("COMMIT");
   res.json({ok:true});
- }catch(err){next(err);}
+ }catch(err){await client.query("ROLLBACK").catch(()=>{});next(err);}
+ finally{client.release();}
 });
 app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
   const client = await pool.connect();
