@@ -2,7 +2,7 @@ let products = [];
 let cart = [];
 let discountIndex = null;
 let currentUser = null;
-const API_BASE = "https://cassacinemattarello.onrender.com";
+const API_BASE = location.hostname.endsWith(".onrender.com") ? "" : "https://cassacinemattarello.onrender.com";
 const $ = id => document.getElementById(id);
 let authToken = localStorage.getItem("cinematta_token") || "";
 let simulationMode = false;
@@ -57,7 +57,7 @@ async function start() {
     document.body.classList.toggle("report-view", reportOnly);
     $("showReports").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
     $("showReportsClosed").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
-    $("reportExpiredProduct").classList.toggle("hidden", currentUser.role !== "operatore");
+    $("reportExpiredProduct").classList.toggle("hidden", !["admin","operatore"].includes(currentUser.role));
     if (reportOnly) {
       $("reportsPanel").classList.remove("hidden");
       $("warehousePanel").classList.remove("hidden");
