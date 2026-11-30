@@ -276,13 +276,15 @@ async function loadReports() {
 $("showReports").onclick = async () => { const p=$("reportsPanel"); p.classList.toggle("hidden"); if(!p.classList.contains("hidden")) await loadReports(); };
 $("reportsPanel").addEventListener("click", async e => {
   const show=e.target.closest("button[data-sales]");
+  const paymentSave=e.target.closest("button[data-save-payment]");
+  if(paymentSave){const select=paymentSave.closest(".sale-row").querySelector("[data-payment-method]");try{await api(`/api/admin/sales/${paymentSave.dataset.savePayment}/payment-method`,{method:"PATCH",body:JSON.stringify({paymentMethod:select.value})});alert("Modalità di pagamento aggiornata.");await loadReports();}catch(err){alert(err.message);}return;}
   const cancel=e.target.closest("button[data-void-sale]");
   const download=e.target.closest("button[data-report-id]");
   const pdf=e.target.closest("button[data-pdf-id]");
   const deleteReport=e.target.closest("button[data-delete-report]");
   if(show) {
     const id=show.dataset.sales, box=$("sales-"+id); box.classList.toggle("hidden"); if(box.classList.contains("hidden")) return;
-    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}<br><small>${esc(x.items||"")}${x.voided_at?" · ANNULLATA":""}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<button class="btn-danger" data-void-sale="${x.id}">Annulla</button>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
+    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}<br><small>${esc(x.items||"")}${x.voided_at?" · ANNULLATA":""}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option><option value="Staff" ${x.payment_method==="Staff"?"selected":""}>Staff</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
     return;
   }
   if(cancel) { if(!confirm("Annullare questa vendita? Sarà esclusa da incassi e classifica.")) return; const reason=prompt("Motivo (facoltativo):")||"Annullata"; try { await api("/api/sales/"+cancel.dataset.voidSale+"/void",{method:"POST",body:JSON.stringify({reason})}); await loadReports(); await refreshCash(); } catch(err) { alert(err.message); } return; }
