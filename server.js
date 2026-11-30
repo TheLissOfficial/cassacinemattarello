@@ -95,8 +95,8 @@ let products = [];
 let productByCode = new Map();
 async function refreshProductCache() {
   // Solo i prodotti attivi (non sospesi) sono vendibili in cassa.
-  const r = await pool.query("SELECT id,code,name,price,category FROM products WHERE active ORDER BY id");
-  products = r.rows.map(p => ({ id: Number(p.id), code: p.code, name: p.name, price: Number(p.price), category: p.category }));
+  const r = await pool.query("SELECT id,code,name,price,category,staff_gift_allowed FROM products WHERE active ORDER BY id");
+  products = r.rows.map(p => ({ id: Number(p.id), code: p.code, name: p.name, price: Number(p.price), category: p.category, staffGiftAllowed: p.staff_gift_allowed !== false }));
   productByCode = new Map(products.map(p => [p.code, p]));
 }
 
@@ -165,6 +165,10 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE products ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS staff_gift_allowed BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS cash_received NUMERIC(12,2) NOT NULL DEFAULT 0;
+    ALTER TABLE sales ADD COLUMN IF NOT EXISTS cash_change NUMERIC(12,2) NOT NULL DEFAULT 0;
+    ALTER TABLE app_users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
     ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS product_id BIGINT;
     CREATE TABLE IF NOT EXISTS expired_product_reports (
       id BIGSERIAL PRIMARY KEY,
@@ -219,7 +223,7 @@ async function auth(req, res, next) {
     const result = await pool.query(`
       SELECT u.id, u.username, u.role, u.active
       FROM user_sessions s JOIN app_users u ON u.id=s.user_id
-      WHERE s.token_hash=$1 AND s.expires_at > NOW()
+      WHERE s.token_hash=$1 AND s.expires_at > NOW() AND u.deleted_at IS NULL
     `, [sha256(token)]);
     if (!result.rowCount || !result.rows[0].active) {
       res.clearCookie("cinematta_session", { path: "/" });
@@ -308,7 +312,7 @@ app.post("/api/login", loginLimiter, async (req, res, next) => {
     const username = String(req.body.username || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     if (!username || !password) return res.status(400).json({ error: "Inserisci utente e password." });
-    const r = await pool.query("SELECT * FROM app_users WHERE username=$1 AND active=TRUE", [username]);
+    const r = await pool.query("SELECT * FROM app_users WHERE username=$1 AND active=TRUE AND deleted_at IS NULL", [username]);
     const user = r.rows[0];
     const valid = user ? await bcrypt.compare(password, user.password_hash) : await bcrypt.hash(password, 10).then(() => false);
     if (!valid) return res.status(401).json({ error: "Credenziali non valide." });
@@ -333,8 +337,8 @@ app.get("/api/me", auth, (req, res) => res.json({ user: { username: req.user.use
 // Elenco per la cassa, con le scorte lette dal database al momento della richiesta.
 app.get("/api/products", auth, cashierOnly, async (req, res, next) => {
   try {
-    const r = await pool.query("SELECT code,name,price,category,stock FROM products WHERE active ORDER BY id");
-    res.json({ products: r.rows.map(p => ({ code: p.code, name: p.name, price: Number(p.price), category: p.category, stock: p.stock })) });
+    const r = await pool.query("SELECT code,name,price,category,stock,staff_gift_allowed FROM products WHERE active ORDER BY id");
+    res.json({ products: r.rows.map(p => ({ code: p.code, name: p.name, price: Number(p.price), category: p.category, stock: p.stock, staffGiftAllowed: p.staff_gift_allowed !== false })) });
   } catch (err) { next(err); }
 });
 
@@ -489,6 +493,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       if (item.code) {
         product = productByCode.get(String(item.code));
         if (!product) return res.status(400).json({ error: "Prodotto non presente nel catalogo." });
+        if (isNoi && product.staffGiftAllowed === false) return res.status(409).json({ error: product.name + ": questo prodotto non può essere regalato allo Staff." });
       } else if (item.ticket === true) {
         const price = Number(item.price);
         if (!Number.isFinite(price) || price <= 0 || price > 1000) return res.status(400).json({ error: "Prezzo biglietto non valido." });
@@ -523,9 +528,17 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
         return res.status(409).json({ error: `Staff: in questa cassa ne restano ${left} su ${STAFF_LIMIT}. Omaggio non registrato.` });
       }
     }
+    const received = paymentMethod === "Contanti" ? Number(cashReceived) : 0;
+    const change = paymentMethod === "Contanti" ? Math.round((received-total+Number.EPSILON)*100)/100 : 0;
+    if (paymentMethod === "Contanti") {
+      const lockedCash = await client.query("SELECT id,opening_fund FROM cash_sessions WHERE id=$1 FOR UPDATE",[cash.id]);
+      const drawer = await client.query("SELECT COALESCE(SUM(cash_received-cash_change),0)::numeric(12,2) AS net FROM sales WHERE cash_session_id=$1 AND payment_method='Contanti' AND voided_at IS NULL",[cash.id]);
+      const available = Number(lockedCash.rows[0].opening_fund) + Number(drawer.rows[0].net);
+      if (change > available) { await client.query("ROLLBACK"); return res.status(409).json({error:"Resto non erogabile: disponibilità in cassa "+available.toFixed(2)+" €, resto richiesto "+change.toFixed(2)+" €."}); }
+    }
     const sale = await client.query(
-      "INSERT INTO sales(cash_session_id,user_id,payment_method,total) VALUES($1,$2,$3,$4) RETURNING id",
-      [cash.id, req.user.id, paymentMethod, total]
+      "INSERT INTO sales(cash_session_id,user_id,payment_method,total,cash_received,cash_change) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+      [cash.id, req.user.id, paymentMethod, total, received, change]
     );
     for (const item of normalized) {
       if (item.id) {
@@ -547,7 +560,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       );
     }
     await client.query("COMMIT");
-    res.json({ ok: true, total, change: paymentMethod === "Contanti" ? Math.round((Number(cashReceived) - total + Number.EPSILON) * 100) / 100 : 0 });
+    res.json({ ok: true, total, change });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     next(err);
@@ -620,6 +633,16 @@ app.get("/api/reports/:id/sales", auth, reportReader, async (req, res, next) => 
     const r = await pool.query("SELECT s.id,s.created_at,s.total,s.payment_method,s.voided_at,s.void_reason,u.username, COALESCE(string_agg(si.product_name || ' × ' || si.quantity, ', ' ORDER BY si.id), '') AS items FROM sales s JOIN app_users u ON u.id=s.user_id LEFT JOIN sale_items si ON si.sale_id=s.id WHERE s.cash_session_id=$1 " + own + " GROUP BY s.id,u.username ORDER BY s.created_at DESC", params);
     res.json({ sales: r.rows });
   } catch (err) { next(err); }
+});
+app.patch("/api/admin/sales/:id/payment-method",auth,adminOnly,async(req,res,next)=>{
+ try{
+  const id=Number(req.params.id),method=String(req.body.paymentMethod||"");
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Transazione non valida."});
+  if(!["Contanti","POS","Staff"].includes(method))return res.status(400).json({error:"Modalità di pagamento non valida."});
+  const r=await pool.query("UPDATE sales SET payment_method=$2,cash_received=CASE WHEN $2='Contanti' THEN total ELSE 0 END,cash_change=0 WHERE id=$1 AND voided_at IS NULL RETURNING id",[id,method]);
+  if(!r.rowCount)return res.status(404).json({error:"Transazione non trovata o già annullata."});
+  res.json({ok:true});
+ }catch(err){next(err);}
 });
 app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
   const client = await pool.connect();
@@ -972,7 +995,7 @@ app.delete("/api/admin/reports/:id", auth, adminOnly, async (req, res, next) => 
 
 app.get("/api/admin/users", auth, adminOnly, async (req, res, next) => {
   try {
-    const r = await pool.query("SELECT id,username,role,active,created_at FROM app_users ORDER BY created_at DESC");
+    const r = await pool.query("SELECT id,username,role,active,created_at FROM app_users WHERE deleted_at IS NULL ORDER BY created_at DESC");
     res.json({ users: r.rows });
   } catch (err) { next(err); }
 });
@@ -996,7 +1019,7 @@ app.patch("/api/admin/users/:id", auth, adminOnly, async (req, res, next) => {
     const id = Number(req.params.id);
     const active = Boolean(req.body.active);
     if (id === req.user.id && !active) return res.status(400).json({ error: "Non puoi disattivare il tuo account mentre lo stai usando." });
-    const r = await pool.query("UPDATE app_users SET active=$2 WHERE id=$1 RETURNING id", [id, active]);
+    const r = await pool.query("UPDATE app_users SET active=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING id", [id, active]);
     if (!r.rowCount) return res.status(404).json({ error: "Account non trovato." });
     if (!active) await pool.query("DELETE FROM user_sessions WHERE user_id=$1", [id]);
     res.json({ ok: true });
@@ -1005,11 +1028,28 @@ app.patch("/api/admin/users/:id", auth, adminOnly, async (req, res, next) => {
 
 app.delete("/api/admin/users/:id",auth,adminOnly,async(req,res,next)=>{
  try{
-  const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Account non valido."});
-  if(id===req.user.id)return res.status(400).json({error:"Non puoi eliminare l'account che stai usando."});
-  const refs=await pool.query("SELECT EXISTS(SELECT 1 FROM sales WHERE user_id=$1) OR EXISTS(SELECT 1 FROM cash_sessions WHERE opened_by=$1 OR closed_by=$1) AS has_history",[id]);
-  if(refs.rows[0]?.has_history)return res.status(409).json({error:"Account con attività nello storico: disattivalo per conservare la tracciabilità."});
-  const r=await pool.query("DELETE FROM app_users WHERE id=$1 RETURNING id",[id]);if(!r.rowCount)return res.status(404).json({error:"Account non trovato."});
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Account non valido."});
+  if(id===req.user.id)return res.status(400).json({error:"Non puoi eliminare il tuo account mentre lo stai usando."});
+  const r=await pool.query("UPDATE app_users SET deleted_at=NOW(),active=FALSE WHERE id=$1 AND deleted_at IS NULL AND active=FALSE RETURNING id",[id]);
+  if(!r.rowCount){
+    const check=await pool.query("SELECT active,deleted_at FROM app_users WHERE id=$1",[id]);
+    if(!check.rowCount||check.rows[0].deleted_at)return res.status(404).json({error:"Account non trovato."});
+    return res.status(409).json({error:"Per eliminare un account devi prima disattivarlo."});
+  }
+  await pool.query("DELETE FROM user_sessions WHERE user_id=$1",[id]);
+  res.json({ok:true});
+ }catch(err){next(err);}
+});
+app.patch("/api/admin/users/:id/password",auth,adminOnly,async(req,res,next)=>{
+ try{
+  const id=Number(req.params.id),password=String(req.body.newPassword||"");
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Account non valido."});
+  if(password.length<12)return res.status(400).json({error:"La nuova password deve avere almeno 12 caratteri."});
+  const hash=await bcrypt.hash(password,12);
+  const r=await pool.query("UPDATE app_users SET password_hash=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING id",[id,hash]);
+  if(!r.rowCount)return res.status(404).json({error:"Account non trovato."});
+  await pool.query("DELETE FROM user_sessions WHERE user_id=$1",[id]);
   res.json({ok:true});
  }catch(err){next(err);}
 });
@@ -1043,7 +1083,7 @@ function warehouseManager(req, res, next) {
   if (!["admin", "magazziniere"].includes(req.user.role)) return roleDenied(res);
   next();
 }
-app.post("/api/expired-products", auth, cashierOnly, async (req, res, next) => {
+app.post("/api/expired-products", auth, (req,res,next) => ["admin","operatore"].includes(req.user.role) ? next() : roleDenied(res), async (req, res, next) => {
   try {
     const code = String(req.body.code || "").trim();
     const quantity = Number(req.body.quantity);
@@ -1094,7 +1134,7 @@ app.post("/api/expired-products/:id/resolve", auth, warehouseManager, async (req
 
 app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) => {
   try {
-    const r = await pool.query("SELECT code,name,price,category,stock,active FROM products ORDER BY category, name");
+    const r = await pool.query("SELECT code,name,price,category,stock,active,staff_gift_allowed FROM products ORDER BY category, name");
     res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price) })) });
   } catch (err) { next(err); }
 });
@@ -1112,7 +1152,7 @@ app.post("/api/admin/warehouse/products", auth, warehouseManager, async (req, re
     if (!Number.isFinite(price) || price < 0 || price > 10000) return res.status(400).json({ error: "Prezzo non valido." });
     if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) return res.status(400).json({ error: "Quantità iniziale non valida." });
     await pool.query(
-      "INSERT INTO products(code,name,price,category,stock) VALUES($1,$2,$3,$4,$5)",
+      "INSERT INTO products(code,name,price,category,stock,staff_gift_allowed) VALUES($1,$2,$3,$4,$5,TRUE)",
       [code, name, Math.round((price + Number.EPSILON) * 100) / 100, category, stock]
     );
     await refreshProductCache();
@@ -1150,6 +1190,7 @@ app.patch("/api/admin/warehouse/products/:code", auth, warehouseManager, async (
       add("price", Math.round((price + Number.EPSILON) * 100) / 100);
     }
     if (b.active !== undefined) add("active", Boolean(b.active));
+    if (b.staffGiftAllowed !== undefined) add("staff_gift_allowed", Boolean(b.staffGiftAllowed));
     if (!sets.length) return res.status(400).json({ error: "Nessuna modifica da salvare." });
     const r = await pool.query("UPDATE products SET " + sets.join(",") + " WHERE code=$1 RETURNING code", vals);
     if (!r.rowCount) return res.status(404).json({ error: "Prodotto non trovato." });
