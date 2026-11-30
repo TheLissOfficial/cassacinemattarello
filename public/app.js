@@ -516,7 +516,7 @@ async function refreshAdmin() {
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
     <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
-    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-danger" data-delete-user="${u.id}">Elimina</button></span></div>`).join("");
+    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
     ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</div>`).join("");
@@ -602,7 +602,9 @@ $("warehouseList").addEventListener("click", async e => {
 });
 $("adminUsers").addEventListener("click", async e => {
   const del=e.target.closest("button[data-delete-user]");
-  if(del){if(!confirm("Eliminare definitivamente questo account? Se ha attività nello storico, il sistema impedirà l’eliminazione."))return;try{await api(`/api/admin/users/${del.dataset.deleteUser}`,{method:"DELETE"});await refreshAdmin();}catch(err){alert(err.message);}return;}
+  if(del){const id=del.dataset.deleteUser;const checks=["Confermi di voler eliminare questo account? (1/4)","Lo storico rimarrà conservato, ma l’account non sarà più accessibile. (2/4)","Confermi che l’account è già disattivato? (3/4)","ULTIMA CONFERMA: eliminare definitivamente l’account? (4/4)"];for(const q of checks){if(!confirm(q))return;}try{await api(`/api/admin/users/${id}`,{method:"DELETE"});await refreshAdmin();alert("Account eliminato. Lo storico è stato conservato.");}catch(err){alert(err.message);}return;}
+  const passwordButton=e.target.closest("button[data-password-user]");
+  if(passwordButton){const password=prompt("Nuova password (almeno 12 caratteri). La password attuale non è visibile.");if(password===null)return;try{await api(`/api/admin/users/${passwordButton.dataset.passwordUser}/password`,{method:"PATCH",body:JSON.stringify({newPassword:password})});alert("Password aggiornata. L’utente dovrà accedere di nuovo.");}catch(err){alert(err.message);}return;}
   const b = e.target.closest("button[data-user-id]");
   if (!b) return;
   try {
