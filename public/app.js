@@ -203,7 +203,10 @@ $("cartTableBody").addEventListener("click", e => {
   if (action === "minus") { cart[i].quantity--; if (cart[i].quantity <= 0) cart.splice(i,1); }
   if (action === "remove") cart.splice(i,1);
   if (action === "discount") {
-    discountIndex = i; $("discountInputVal").value = cart[i].discount || 10;
+    discountIndex = i;
+    $("discountInputVal").value = cart[i].discount || 10;
+    $("discountQuantityInput").value = cart[i].quantity;
+    $("discountQuantityInput").max = cart[i].quantity;
     $("discountReasonInput").value = cart[i].discountReason || "";
     $("discountModal").classList.remove("hidden"); return;
   }
@@ -211,11 +214,21 @@ $("cartTableBody").addEventListener("click", e => {
 });
 $("confirmDiscount").onclick = () => {
   const val = Number($("discountInputVal").value);
+  const discountedQuantity = Number($("discountQuantityInput").value);
   const reason = $("discountReasonInput").value.trim();
-  if (!Number.isFinite(val) || val < 0 || val > 100 || discountIndex === null) return alert("Sconto non valido.");
-  if (val > 0 && !reason) return alert("Inserisci la motivazione dello sconto.");
-  cart[discountIndex].discount = val;
-  cart[discountIndex].discountReason = val > 0 ? reason : "";
+  if (discountIndex === null || !Number.isFinite(val) || val < 0 || val > 100) return alert("Sconto non valido.");
+  const original = cart[discountIndex];
+  if (!Number.isInteger(discountedQuantity) || discountedQuantity < 0 || discountedQuantity > original.quantity) {
+    return alert("La quantità da scontare deve essere un numero intero compreso tra 0 e " + original.quantity + ".");
+  }
+  if (val > 0 && discountedQuantity > 0 && !reason) return alert("Inserisci la motivazione dello sconto.");
+
+  if (discountedQuantity > 0 && val > 0) {
+    const discountedRow = { ...original, quantity:discountedQuantity, discount:val, discountReason:reason };
+    original.quantity -= discountedQuantity;
+    if (original.quantity === 0) cart.splice(discountIndex, 1);
+    cart.splice(discountIndex + (original.quantity > 0 ? 1 : 0), 0, discountedRow);
+  }
   discountIndex = null; $("discountModal").classList.add("hidden"); renderCart();
 };
 $("cancelDiscount").onclick = () => $("discountModal").classList.add("hidden");
