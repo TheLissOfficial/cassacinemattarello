@@ -291,14 +291,18 @@ app.post("/api/sim/sales",auth,adminOnly,(req,res)=>{
   for(const item of items){
     const quantity=Number(item.quantity),discount=Number(item.discount||0);
     if(!Number.isInteger(quantity)||quantity<1||quantity>999||!Number.isFinite(discount)||discount<0||discount>100)return res.status(400).json({error:"Quantità o sconto non validi."});
-    let p;if(item.code)p=productByCode.get(String(item.code));else if(item.ticket===true){const price=Number(item.price);if(!Number.isFinite(price)||price<=0||price>1000)return res.status(400).json({error:"Prezzo biglietto non valido."});p={name:"Biglietto Cinema",price};}
+    let p;if(item.code){p=productByCode.get(String(item.code));if(isNoi&&p&&p.staffGiftAllowed===false)return res.status(409).json({error:p.name+": questo prodotto non può essere regalato allo Staff."});}else if(item.ticket===true){const price=Number(item.price);if(!Number.isFinite(price)||price<=0||price>1000)return res.status(400).json({error:"Prezzo biglietto non valido."});p={name:"Biglietto Cinema",price};}
     if(!p)return res.status(400).json({error:"Prodotto non valido."});
     const price=isNoi?0:Number(p.price);total+=price*quantity*(1-discount/100);normalized.push({name:p.name,quantity,price,discount:isNoi?0:discount});
   }
   total=Math.round((total+Number.EPSILON)*100)/100;
   if(paymentMethod==="Contanti"&&(!Number.isFinite(Number(cashReceived))||Number(cashReceived)<total))return res.status(400).json({error:"Contanti insufficienti o non validi."});
-  sim.sales.push({id:sim.nextSaleId++,created_at:new Date().toISOString(),payment_method:paymentMethod,total,items:normalized});
-  res.json({ok:true,total,change:paymentMethod==="Contanti"?Math.round((Number(cashReceived)-total+Number.EPSILON)*100)/100:0});
+  const received=paymentMethod==="Contanti"?Number(cashReceived):0;
+  const change=paymentMethod==="Contanti"?Math.round((received-total+Number.EPSILON)*100)/100:0;
+  const available=250+sim.sales.filter(x=>x.payment_method==="Contanti").reduce((n,x)=>n+x.cash_received-x.cash_change,0);
+  if(paymentMethod==="Contanti"&&change>available)return res.status(409).json({error:"Resto non erogabile: disponibilità in cassa "+available.toFixed(2)+" €, resto richiesto "+change.toFixed(2)+" €."});
+  sim.sales.push({id:sim.nextSaleId++,created_at:new Date().toISOString(),payment_method:paymentMethod,total,items:normalized,cash_received:received,cash_change:change});
+  res.json({ok:true,total,change});
 });
 app.post("/api/sim/reset",auth,adminOnly,(req,res)=>{simulations.delete(String(req.user.id));res.json({ok:true});});
 app.post("/api/sim/close",auth,adminOnly,(req,res)=>{
