@@ -223,7 +223,10 @@ $("confirmDiscount").onclick = () => {
   }
   if (val > 0 && discountedQuantity > 0 && !reason) return alert("Inserisci la motivazione dello sconto.");
 
-  if (discountedQuantity > 0 && val > 0) {
+  if (val === 0) {
+    original.discount = 0;
+    original.discountReason = "";
+  } else if (discountedQuantity > 0) {
     const discountedRow = { ...original, quantity:discountedQuantity, discount:val, discountReason:reason };
     original.quantity -= discountedQuantity;
     if (original.quantity === 0) cart.splice(discountIndex, 1);
