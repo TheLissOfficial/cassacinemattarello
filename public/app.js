@@ -432,6 +432,7 @@ function renderWarehouse() {
         <input type="number" step="1" placeholder="± quantità" title="Positivo per aggiungere, negativo per togliere (es. -3 se scaduti)" data-stock-input="${esc(p.code)}">
         <button class="btn-action" data-add-stock="${esc(p.code)}">Applica</button>
         <button class="btn-action" data-edit-product="${esc(p.code)}">Modifica</button>
+        <button class="btn-action" data-gift-allowed="${esc(p.code)}" data-allowed="${p.staffGiftAllowed !== false}">${p.staffGiftAllowed !== false ? "Staff: consentito" : "Staff: vietato"}</button>
         <button class="btn-danger" data-toggle-product="${esc(p.code)}" data-active="${p.active ? "false" : "true"}">${p.active ? "Sospendi" : "Riattiva"}</button>
         <button class="btn-danger" data-delete-product="${esc(p.code)}">Elimina</button>
       </span></div>`;
@@ -552,6 +553,15 @@ $("warehouseList").addEventListener("click", async e => {
         name:field("name"), code:field("code"), price:field("price"), category:field("category")
       }) });
       editingCode = null;
+      await refreshWarehouse();
+      if (!simulationMode) await refreshPosProducts();
+    } catch (err) { alert(err.message); }
+    return;
+  }
+  const gift = e.target.closest("button[data-gift-allowed]");
+  if (gift) {
+    try {
+      await api(`/api/admin/warehouse/products/${encodeURIComponent(gift.dataset.giftAllowed)}`, { method:"PATCH", body:JSON.stringify({ staffGiftAllowed: gift.dataset.allowed !== "true" }) });
       await refreshWarehouse();
       if (!simulationMode) await refreshPosProducts();
     } catch (err) { alert(err.message); }
