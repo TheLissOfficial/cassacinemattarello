@@ -1216,6 +1216,50 @@ app.delete("/api/admin/warehouse/products/:code", auth, warehouseManager, async 
   } catch (err) { next(err); }
 });
 
+app.post("/api/admin/warehouse/stock/bulk", auth, warehouseManager, async (req, res, next) => {
+  let client;
+  try {
+    const changes = req.body.changes;
+    if (!Array.isArray(changes) || changes.length < 1 || changes.length > 500) {
+      return res.status(400).json({ error: "Elenco variazioni non valido." });
+    }
+    const seen = new Set();
+    for (const item of changes) {
+      const code = String(item?.code || "");
+      const quantity = Number(item?.quantity);
+      if (!code || !Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 1000000 || seen.has(code)) {
+        return res.status(400).json({ error: "Una o più variazioni non sono valide oppure un prodotto è ripetuto." });
+      }
+      seen.add(code);
+    }
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const updated = [];
+    for (const item of changes) {
+      const code = String(item.code);
+      const quantity = Number(item.quantity);
+      const result = await client.query(
+        "UPDATE products SET stock=stock+$2 WHERE code=$1 AND stock+$2>=0 RETURNING code,stock",
+        [code, quantity]
+      );
+      if (!result.rowCount) {
+        const exists = await client.query("SELECT stock FROM products WHERE code=$1", [code]);
+        if (!exists.rowCount) throw Object.assign(new Error("Prodotto non trovato: " + code), { status: 404 });
+        throw Object.assign(new Error("Scorte insufficienti per " + code + ". Disponibili: " + exists.rows[0].stock + "."), { status: 400 });
+      }
+      updated.push(result.rows[0]);
+    }
+    await client.query("COMMIT");
+    res.json({ ok: true, updated });
+  } catch (err) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    next(err);
+  } finally {
+    if (client) client.release();
+  }
+});
+
 app.post("/api/admin/warehouse/products/:code/stock", auth, warehouseManager, async (req, res, next) => {
   try {
     const quantity = Number(req.body.quantity);
