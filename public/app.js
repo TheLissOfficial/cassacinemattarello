@@ -543,8 +543,41 @@ async function refreshAdmin() {
     <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
-    ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</div>`).join("");
+    <span><button class="btn-action" data-admin-sales="${c.id}">Transazioni</button> ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</span></div>
+    <div id="admin-sales-${c.id}" class="sale-list hidden"></div>`).join("");
 }
+$("adminCashSessions").addEventListener("click", async e => {
+  const toggle = e.target.closest("button[data-admin-sales]");
+  const cancel = e.target.closest("button[data-admin-void-sale]");
+  if (toggle) {
+    const id = toggle.dataset.adminSales;
+    const box = $("admin-sales-" + id);
+    box.classList.toggle("hidden");
+    if (box.classList.contains("hidden")) return;
+    box.textContent = "Caricamento transazioni...";
+    try {
+      const data = await api("/api/reports/" + id + "/sales");
+      box.innerHTML = data.sales.length ? data.sales.map(x => `
+        <div class="sale-row">
+          <span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}
+          <br><small>${esc(x.items || "")}${x.voided_at ? " · ANNULLATA" : ""}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>
+          ${x.voided_at ? "" : `<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
+        </div>`).join("") : "Nessuna transazione.";
+    } catch (err) { box.textContent = err.message; }
+    return;
+  }
+  if (cancel) {
+    const id = cancel.dataset.adminVoidSale;
+    if (!confirm("Annullare la transazione #" + id + "? Verrà esclusa dagli incassi e le quantità vendute torneranno in magazzino.")) return;
+    const reason = prompt("Motivo dell'annullamento:") || "Annullata da amministratore";
+    try {
+      await api("/api/sales/" + id + "/void", {method:"POST", body:JSON.stringify({reason})});
+      await refreshAdmin();
+      await refreshCash();
+      alert("Transazione annullata.");
+    } catch (err) { alert(err.message); }
+  }
+});
 $("newUserForm").addEventListener("submit", async e => {
   e.preventDefault();
   try {
