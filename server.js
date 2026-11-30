@@ -1139,7 +1139,7 @@ app.post("/api/expired-products/:id/resolve", auth, warehouseManager, async (req
 app.get("/api/admin/warehouse", auth, warehouseReader, async (req, res, next) => {
   try {
     const r = await pool.query("SELECT code,name,price,category,stock,active,staff_gift_allowed FROM products ORDER BY category, name");
-    res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price) })) });
+    res.json({ products: r.rows.map(p => ({ ...p, price: Number(p.price), staffGiftAllowed: p.staff_gift_allowed !== false })) });
   } catch (err) { next(err); }
 });
 
