@@ -141,8 +141,10 @@ async function initDb() {
       product_name TEXT NOT NULL,
       quantity INTEGER NOT NULL CHECK (quantity > 0),
       unit_price NUMERIC(12,2) NOT NULL,
-      discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0
+      discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0,
+      discount_reason TEXT NOT NULL DEFAULT ''
     );
+    ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS discount_reason TEXT NOT NULL DEFAULT '';
     ALTER TABLE app_users DROP CONSTRAINT IF EXISTS app_users_role_check;
     ALTER TABLE app_users ADD CONSTRAINT app_users_role_check CHECK (role IN ('admin','operatore','resocontista','magazziniere'));
     ALTER TABLE sales DROP CONSTRAINT IF EXISTS sales_payment_method_check;
@@ -289,11 +291,12 @@ app.post("/api/sim/sales",auth,adminOnly,(req,res)=>{
   }
   let total=0;const normalized=[];
   for(const item of items){
-    const quantity=Number(item.quantity),discount=Number(item.discount||0);
+    const quantity=Number(item.quantity),discount=Number(item.discount||0),discountReason=String(item.discountReason||"").trim().slice(0,250);
     if(!Number.isInteger(quantity)||quantity<1||quantity>999||!Number.isFinite(discount)||discount<0||discount>100)return res.status(400).json({error:"Quantità o sconto non validi."});
+    if(discount>0&&!discountReason)return res.status(400).json({error:"Inserisci la motivazione obbligatoria dello sconto."});
     let p;if(item.code){p=productByCode.get(String(item.code));if(isNoi&&p&&p.staffGiftAllowed===false)return res.status(409).json({error:p.name+": questo prodotto non può essere regalato allo Staff."});}else if(item.ticket===true){const price=Number(item.price);if(!Number.isFinite(price)||price<=0||price>1000)return res.status(400).json({error:"Prezzo biglietto non valido."});p={name:"Biglietto Cinema",price};}
     if(!p)return res.status(400).json({error:"Prodotto non valido."});
-    const price=isNoi?0:Number(p.price);total+=price*quantity*(1-discount/100);normalized.push({name:p.name,quantity,price,discount:isNoi?0:discount});
+    const price=isNoi?0:Number(p.price);total+=price*quantity*(1-discount/100);normalized.push({name:p.name,quantity,price,discount:isNoi?0:discount,discountReason:isNoi? "":discountReason});
   }
   total=Math.round((total+Number.EPSILON)*100)/100;
   if(paymentMethod==="Contanti"&&(!Number.isFinite(Number(cashReceived))||Number(cashReceived)<total))return res.status(400).json({error:"Contanti insufficienti o non validi."});
@@ -486,9 +489,11 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
     for (const item of items) {
       const quantity = Number(item.quantity);
       const discount = isNoi ? 0 : Number(item.discount || 0);
+      const discountReason = String(item.discountReason || "").trim().slice(0, 250);
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999 || !Number.isFinite(discount) || discount < 0 || discount > 100) {
         return res.status(400).json({ error: "Quantità o sconto non validi." });
       }
+      if (discount > 0 && !discountReason) return res.status(400).json({ error: "Inserisci la motivazione obbligatoria dello sconto." });
       if (isNoi) {
         if (!item.code) return res.status(400).json({ error: "Staff vale solo per i prodotti, non per i biglietti." });
         noiQuantity += quantity;
@@ -507,7 +512,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       }
       const unitPrice = isNoi ? 0 : Number(product.price);
       total += unitPrice * quantity * (1 - discount / 100);
-      normalized.push({ id: product.id ?? null, code: product.code, name: product.name, quantity, unitPrice, discount });
+      normalized.push({ id: product.id ?? null, code: product.code, name: product.name, quantity, unitPrice, discount, discountReason: discount > 0 ? discountReason : "" });
     }
     total = Math.round((total + Number.EPSILON) * 100) / 100;
     if (isNoi && noiQuantity > STAFF_LIMIT) return res.status(400).json({ error: `Staff: massimo ${STAFF_LIMIT} prodotti per cassa.` });
@@ -559,8 +564,8 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
         }
       }
       await client.query(
-        "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent,product_id) VALUES($1,$2,$3,$4,$5,$6,$7)",
-        [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount, item.id]
+        "INSERT INTO sale_items(sale_id,product_code,product_name,quantity,unit_price,discount_percent,product_id,discount_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+        [sale.rows[0].id, item.code, item.name, item.quantity, item.unitPrice, item.discount, item.id, item.discountReason]
       );
     }
     await client.query("COMMIT");
