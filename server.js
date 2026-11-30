@@ -708,7 +708,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     `, params);
     const itemsResult = await pool.query(`
       SELECT s.id AS sale_id,s.voided_at,si.product_code,si.product_name,si.quantity,
-        si.unit_price,si.discount_percent,
+        si.unit_price,si.discount_percent,si.discount_reason,
         (si.unit_price*si.quantity) AS gross_total,
         (si.unit_price*si.quantity*si.discount_percent/100) AS discount_total,
         (si.unit_price*si.quantity*(1-si.discount_percent/100)) AS net_total
@@ -913,7 +913,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
       cell("Totale: " + euro(sale.total),left+260,y+25,240,{bold:true,size:8,align:"right"});
       let iy=y+43;
       for(const item of saleItems){
-        const lineLabel=item.product_name+" · "+item.quantity+" × "+euro(item.unit_price)+" · sconto "+money(item.discount_percent).toLocaleString("it-IT")+"%";
+        const lineLabel=item.product_name+" · "+item.quantity+" × "+euro(item.unit_price)+" · sconto "+money(item.discount_percent).toLocaleString("it-IT")+"%"+(item.discount_percent>0?" · motivo: "+(item.discount_reason||"Non indicato"):"");
         cell(lineLabel,left+14,iy,365,{size:7,color:"#39485A"});
         cell(euro(item.net_total),left+390,iy,105,{size:7,bold:true,align:"right"});
         iy+=15;
@@ -962,7 +962,7 @@ app.get("/api/reports/:id.csv", auth, reportReader, async (req, res, next) => {
     }
     const r = await pool.query(`
       SELECT s.id AS sale_id,s.created_at,s.payment_method,s.total,
-             u.username,si.product_code,si.product_name,si.quantity,si.unit_price,si.discount_percent
+             u.username,si.product_code,si.product_name,si.quantity,si.unit_price,si.discount_percent,si.discount_reason
       FROM sales s
       JOIN sale_items si ON si.sale_id=s.id
       JOIN app_users u ON u.id=s.user_id
@@ -972,10 +972,10 @@ app.get("/api/reports/:id.csv", auth, reportReader, async (req, res, next) => {
     const session = await pool.query("SELECT id FROM cash_sessions WHERE id=$1", [id]);
     if (!session.rowCount) return res.status(404).json({ error: "Cassa non trovata." });
     const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
-    const rows = [["Vendita","Data","Cassiere","Pagamento","Codice","Prodotto","Quantità","Prezzo unitario","Sconto %","Totale riga"]];
+    const rows = [["Vendita","Data","Cassiere","Pagamento","Codice","Prodotto","Quantità","Prezzo unitario","Sconto %","Motivo sconto","Totale riga"]];
     for (const x of r.rows) {
       const lineTotal = Number(x.unit_price) * Number(x.quantity) * (1 - Number(x.discount_percent) / 100);
-      rows.push([x.sale_id,new Date(x.created_at).toISOString(),x.username,x.payment_method,x.product_code,x.product_name,x.quantity,x.unit_price,x.discount_percent,lineTotal.toFixed(2)]);
+      rows.push([x.sale_id,new Date(x.created_at).toISOString(),x.username,x.payment_method,x.product_code,x.product_name,x.quantity,x.unit_price,x.discount_percent,x.discount_reason,lineTotal.toFixed(2)]);
     }
     const csv = "\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\r\n");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
