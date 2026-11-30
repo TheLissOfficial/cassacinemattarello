@@ -69,11 +69,6 @@ const cookieOptions = {
 function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
-function safeEqual(a, b) {
-  const aa = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  return aa.length === bb.length && crypto.timingSafeEqual(aa, bb);
-}
 
 function loadProducts() {
   const file = path.join(__dirname, "prodotti.txt");
@@ -269,7 +264,7 @@ function simulationFor(userId) {
 }
 app.get("/api/sim/current",auth,adminOnly,(req,res)=>{
   const sim=simulationFor(req.user.id),active=!!sim.openedAt&&!sim.closedAt;
-  const t=sim.sales.reduce((v,x)=>{v.revenue+=x.total;v[x.payment_method==="Contanti"?"cash":"pos"]+=x.total;v.transactions++;return v;},{revenue:0,cash:0,pos:0,transactions:0});
+  const t=sim.sales.reduce((v,x)=>{v.revenue+=x.total;if(x.payment_method==="Contanti")v.cash+=x.total;else if(x.payment_method==="POS")v.pos+=x.total;v.transactions++;return v;},{revenue:0,cash:0,pos:0,transactions:0});
   const noiUsed=sim.sales.filter(x=>x.payment_method==="Staff").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
   const items={};sim.sales.forEach(x=>x.items.forEach(i=>items[i.name]=(items[i.name]||0)+i.quantity));
   res.json({cashSession:active?{id:"SIM",opened_at:sim.openedAt,opening_fund:"250.00"}:null,totals:{revenue:t.revenue.toFixed(2),cash:t.cash.toFixed(2),pos:t.pos.toFixed(2),transactions:t.transactions},items:Object.entries(items).map(([name,quantity])=>({name,quantity})),noi:{used:noiUsed,limit:STAFF_LIMIT}});
@@ -813,7 +808,7 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
     };
 
     doc.rect(0,0,595,88).fill(navy);
-    const brandLogo = getBrandLogoBuffer();
+    const brandLogo = await getBrandLogoBuffer();
     if (brandLogo) {
       try { doc.image(brandLogo,left,10,{fit:[76,68]}); }
       catch (err) { console.warn("Logo PDF ignorato:", err.message); }
