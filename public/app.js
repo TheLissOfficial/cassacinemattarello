@@ -482,14 +482,16 @@ $("expiredProductReports").addEventListener("click", async e => {
   try { await api(`/api/expired-products/${button.dataset.resolveExpired}/resolve`, { method:"POST", body:"{}" }); await refreshExpiredProductReports(); }
   catch (err) { alert(err.message); }
 });
-$("reportExpiredProduct").onclick = () => {
+function openExpiredProductReminder() {
   const select = $("expiredProductSelect");
   select.innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.name)} · disponibili: ${p.stock}</option>`).join("");
   $("expiredProductQuantity").value = "";
   $("expiredProductQuantity").max = products[0]?.stock || 0;
   $("expiredProductAvailability").textContent = products.length ? `Disponibili: ${products[0].stock}` : "Nessun prodotto disponibile.";
   $("expiredProductModal").classList.remove("hidden");
-};
+}
+$("reportExpiredProduct").onclick = openExpiredProductReminder;
+if ($("reportExpiredProductAdmin")) $("reportExpiredProductAdmin").onclick = openExpiredProductReminder;
 $("expiredProductSelect").addEventListener("change", () => {
   const p = products.find(x => x.code === $("expiredProductSelect").value);
   $("expiredProductQuantity").value = "";
