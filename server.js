@@ -751,7 +751,8 @@ app.get("/api/reports/:id.pdf", auth, reportReader, async (req, res, next) => {
       const v = byCashier.get(sale.username) || {count:0,total:0,cash:0,pos:0};
       v.count++;
       v.total += money(sale.total);
-      v[sale.payment_method==="Contanti"?"cash":"pos"] += money(sale.total);
+      if (sale.payment_method==="Contanti") v.cash += money(sale.total);
+      else if (sale.payment_method==="POS") v.pos += money(sale.total);
       byCashier.set(sale.username,v);
     }
     const itemsBySale = new Map();
