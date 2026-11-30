@@ -412,7 +412,7 @@ function renderWarehouse() {
   const suspended = list.length - active.length;
   $("warehouseSummary").textContent = `${active.length} prodotti attivi${suspended ? ` · ${suspended} sospesi` : ""} · ${totalUnits} unità totali in magazzino`;
   $("productCategories").innerHTML = [...new Set(list.map(p => p.category))].map(c => `<option value="${esc(c)}">`).join("");
-  $("warehouseList").innerHTML = list.length ? list.map(p => {
+  $("warehouseList").innerHTML = `<div class="stock-bulk-actions"><button class="btn-action" data-apply-all-stock>Applica a tutti</button><small class="muted">Applica insieme tutte le quantità inserite nei prodotti.</small></div>` + (list.length ? list.map(p => {
     if (p.code === editingCode) {
       return `<div class="admin-row edit-row">
         <span class="edit-fields">
@@ -438,7 +438,7 @@ function renderWarehouse() {
         <button class="btn-danger" data-toggle-product="${esc(p.code)}" data-active="${p.active ? "false" : "true"}">${p.active ? "Sospendi" : "Riattiva"}</button>
         <button class="btn-danger" data-delete-product="${esc(p.code)}">Elimina</button>
       </span></div>`;
-  }).join("") : "Nessun prodotto in magazzino.";
+  }).join("") : "Nessun prodotto in magazzino.");
 }
 async function refreshWarehouse() {
   const data = await api("/api/admin/warehouse");
@@ -545,6 +545,37 @@ $("newProductForm").addEventListener("submit", async e => {
   } catch (err) { alert(err.message); }
 });
 $("warehouseList").addEventListener("click", async e => {
+  const applyAll = e.target.closest("button[data-apply-all-stock]");
+  if (applyAll) {
+    const changes = [];
+    for (const input of $("warehouseList").querySelectorAll("input[data-stock-input]")) {
+      if (input.value.trim() === "") continue;
+      const quantity = Number(input.value);
+      if (!Number.isInteger(quantity) || quantity === 0 || Math.abs(quantity) > 1000000) {
+        alert("Controlla le quantità: inserisci solo numeri interi diversi da zero (massimo 1.000.000 in valore assoluto).");
+        input.focus();
+        return;
+      }
+      changes.push({ code: input.dataset.stockInput, quantity });
+    }
+    if (!changes.length) return alert("Inserisci prima le quantità nei prodotti da aggiornare.");
+    const summary = changes.map(x => {
+      const product = warehouseItems.find(p => p.code === x.code);
+      return `${product ? product.name : x.code}: ${x.quantity > 0 ? "+" : ""}${x.quantity}`;
+    }).join("\\n");
+    if (!confirm("Applicare tutte queste variazioni di magazzino?\\n\\n" + summary)) return;
+    applyAll.disabled = true;
+    try {
+      await api("/api/admin/warehouse/stock/bulk", { method:"POST", body:JSON.stringify({ changes }) });
+      await refreshWarehouse();
+      alert("Tutte le quantità sono state aggiornate.");
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      applyAll.disabled = false;
+    }
+    return;
+  }
   const edit = e.target.closest("button[data-edit-product]");
   if (edit) { editingCode = edit.dataset.editProduct; renderWarehouse(); return; }
   if (e.target.closest("button[data-cancel-edit]")) { editingCode = null; renderWarehouse(); return; }
