@@ -180,3 +180,5 @@ body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehou
 body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 
 .pay-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.72rem;font-weight:700;color:#0b0f19;background:#9aa7ba}.pay-Contanti{background:#2ed573}.pay-POS{background:#00c8c9}.pay-Staff{background:#a98bff}
+.void-badge{display:inline-block;padding:2px 10px;border-radius:10px;background:#d0102f;color:#fff;font-weight:800;font-size:.8rem;letter-spacing:.04em}
+.sale-voided{background:rgba(208,16,47,.12);border-left:4px solid #d0102f;padding-left:8px}.sale-voided b,.sale-voided small{opacity:.75}
