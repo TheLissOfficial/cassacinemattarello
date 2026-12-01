@@ -12,14 +12,8 @@ const esc = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"
 const PAY_LABEL = { Contanti:"Contanti", POS:"POS", Staff:"Staff · omaggio" };
 // Riga di una transazione con tutti i dettagli; pfx="" (resoconti) o "admin-" (storico casse del pannello admin).
 function saleRowHtml(x, pfx, canEdit) {
-  const lines = (x.lines || []).map(l => {
-    const gross = Number(l.unit_price) * Number(l.quantity), net = gross * (1 - Number(l.discount || 0) / 100);
-    return `<div class="sale-line">${esc(l.name)}${l.code ? " <span class=\"muted\">(" + esc(l.code) + ")</span>" : ""} × ${l.quantity} · ${money(l.unit_price)} cad.${Number(l.discount) > 0 ? ` · sconto ${Number(l.discount)}%${l.reason ? " (" + esc(l.reason) + ")" : ""}` : ""} = <b>${money(net)}</b></div>`;
-  }).join("");
-  const cash = x.payment_method === "Contanti" && Number(x.cash_received) > 0 ? `<div class="sale-line muted">Ricevuti ${money(x.cash_received)} · resto ${money(x.cash_change)}</div>` : "";
-  const voided = x.voided_at ? `<div class="sale-line sale-void">ANNULLATA${x.voided_by_name ? " da " + esc(x.voided_by_name) : ""} il ${new Date(x.voided_at).toLocaleString("it-IT")}${x.void_reason ? " · motivo: " + esc(x.void_reason) : ""}</div>` : "";
   const actions = x.voided_at || !canEdit ? "" : `<span class="sale-actions">${currentUser.role === "admin" ? `<select data-${pfx}payment-method="${x.id}" data-current="${esc(x.payment_method)}" aria-label="Modalità pagamento">${["Contanti","POS","Staff"].map(m => `<option value="${m}" ${x.payment_method === m ? "selected" : ""}>${PAY_LABEL[m]}</option>`).join("")}</select><button class="btn-action" data-${pfx}save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-${pfx}void-sale="${x.id}">${pfx ? "Annulla transazione" : "Annulla"}</button></span>`;
-  return `<div class="sale-row"><span class="sale-info"><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(PAY_LABEL[x.payment_method] || x.payment_method)}</span> · <b>${money(x.total)}</b>${lines}${cash}${voided}</span>${actions}</div>`;
+  return `<div class="sale-row"><span class="sale-info"><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(PAY_LABEL[x.payment_method] || x.payment_method)}</span> · ${money(x.total)}<br><small>${esc(x.items || "")}${x.voided_at ? " · ANNULLATA" : ""}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>${actions}</div>`;
 }
 async function changeSalePayment(id, select) {
   const to = select.value, from = select.dataset.current;
