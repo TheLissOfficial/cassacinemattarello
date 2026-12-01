@@ -635,7 +635,11 @@ app.get("/api/reports/:id/sales", auth, reportReader, async (req, res, next) => 
     const params = [id];
     let own = "";
     if (req.user.role === "operatore") { params.push(req.user.id); own = "AND s.user_id=$2"; }
-    const r = await pool.query("SELECT s.id,s.created_at,s.total,s.payment_method,s.voided_at,s.void_reason,u.username, COALESCE(string_agg(si.product_name || ' × ' || si.quantity, ', ' ORDER BY si.id), '') AS items FROM sales s JOIN app_users u ON u.id=s.user_id LEFT JOIN sale_items si ON si.sale_id=s.id WHERE s.cash_session_id=$1 " + own + " GROUP BY s.id,u.username ORDER BY s.created_at DESC", params);
+    const r = await pool.query(`SELECT s.id,s.created_at,s.total,s.payment_method,s.cash_received,s.cash_change,s.voided_at,s.void_reason,u.username,vu.username AS voided_by_name,
+      COALESCE(string_agg(si.product_name || ' × ' || si.quantity, ', ' ORDER BY si.id), '') AS items,
+      COALESCE(json_agg(json_build_object('name',si.product_name,'code',si.product_code,'quantity',si.quantity,'unit_price',si.unit_price,'discount',si.discount_percent,'reason',si.discount_reason) ORDER BY si.id) FILTER (WHERE si.id IS NOT NULL),'[]'::json) AS lines
+      FROM sales s JOIN app_users u ON u.id=s.user_id LEFT JOIN app_users vu ON vu.id=s.voided_by LEFT JOIN sale_items si ON si.sale_id=s.id
+      WHERE s.cash_session_id=$1 ${own} GROUP BY s.id,u.username,vu.username ORDER BY s.created_at DESC`, params);
     res.json({ sales: r.rows });
   } catch (err) { next(err); }
 });
@@ -652,14 +656,41 @@ app.patch("/api/admin/sales/:id/payment-method",auth,adminOnly,async(req,res,nex
  try{
   const id=Number(req.params.id),method=String(req.body.paymentMethod||"");
   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Transazione non valida."});
-  if(!["Contanti","POS"].includes(method))return res.status(400).json({error:"Si può scegliere solo Contanti o POS."});
+  if(!["Contanti","POS","Staff"].includes(method))return res.status(400).json({error:"Modalità di pagamento non valida."});
   await client.query("BEGIN");
-  const sale=await client.query("SELECT id,cash_session_id,payment_method FROM sales WHERE id=$1 AND voided_at IS NULL FOR UPDATE",[id]);
+  const sale=await client.query("SELECT id,cash_session_id,payment_method,total FROM sales WHERE id=$1 AND voided_at IS NULL FOR UPDATE",[id]);
   if(!sale.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Transazione non trovata o già annullata."});}
-  // Gli omaggi Staff hanno totale 0 e scalano il limite per cassa: non si convertono né da né verso Staff.
-  if(sale.rows[0].payment_method==="Staff"){await client.query("ROLLBACK");return res.status(409).json({error:"Un omaggio Staff non può cambiare modalità di pagamento."});}
-  await client.query("UPDATE sales SET payment_method=$2,cash_received=CASE WHEN $2='Contanti' THEN total ELSE 0 END,cash_change=0 WHERE id=$1",[id,method]);
-  await recalcClosedSessionTotals(client,sale.rows[0].cash_session_id);
+  const from=sale.rows[0].payment_method,sessionId=sale.rows[0].cash_session_id;
+  if(from===method){await client.query("ROLLBACK");return res.status(409).json({error:"La transazione ha già questa modalità di pagamento."});}
+  const items=await client.query("SELECT si.id,si.product_id,si.product_code,si.product_name,si.quantity,p.price AS current_price,p.staff_gift_allowed FROM sale_items si LEFT JOIN products p ON p.id=si.product_id WHERE si.sale_id=$1 ORDER BY si.id",[id]);
+  if(method==="Staff"){
+    // Verso Staff: solo prodotti regalabili, nel limite per cassa; gli importi vengono azzerati.
+    const ticket=items.rows.find(i=>!i.product_code);
+    if(ticket){await client.query("ROLLBACK");return res.status(409).json({error:"Staff vale solo per i prodotti, non per i biglietti."});}
+    const blocked=items.rows.find(i=>i.staff_gift_allowed===false);
+    if(blocked){await client.query("ROLLBACK");return res.status(409).json({error:blocked.product_name+": questo prodotto non può essere regalato allo Staff."});}
+    await client.query("SELECT pg_advisory_xact_lock(72419382)");
+    const used=await client.query("SELECT COALESCE(SUM(si.quantity),0)::int AS used FROM sale_items si JOIN sales s ON s.id=si.sale_id WHERE s.cash_session_id=$1 AND s.payment_method='Staff' AND s.voided_at IS NULL AND s.id<>$2",[sessionId,id]);
+    const qty=items.rows.reduce((n,i)=>n+i.quantity,0);
+    if(used.rows[0].used+qty>STAFF_LIMIT){await client.query("ROLLBACK");const left=Math.max(0,STAFF_LIMIT-used.rows[0].used);return res.status(409).json({error:`Staff: in questa cassa ne restano ${left} su ${STAFF_LIMIT}. Cambio non effettuato.`});}
+    await client.query("UPDATE sale_items SET unit_price=0,discount_percent=0,discount_reason='' WHERE sale_id=$1",[id]);
+    await client.query("UPDATE sales SET payment_method='Staff',total=0,cash_received=0,cash_change=0 WHERE id=$1",[id]);
+  }else{
+    let total=Number(sale.rows[0].total);
+    if(from==="Staff"){
+      // Da Staff a pagamento: gli importi si ricalcolano dal prezzo attuale dei prodotti, senza sconti.
+      const missing=items.rows.find(i=>i.current_price===null);
+      if(missing){await client.query("ROLLBACK");return res.status(409).json({error:missing.product_name+": prodotto non più in magazzino, prezzo non disponibile."});}
+      total=0;
+      for(const i of items.rows){
+        await client.query("UPDATE sale_items SET unit_price=$2,discount_percent=0,discount_reason='' WHERE id=$1",[i.id,i.current_price]);
+        total+=Number(i.current_price)*i.quantity;
+      }
+      total=Math.round((total+Number.EPSILON)*100)/100;
+    }
+    await client.query("UPDATE sales SET payment_method=$2,total=$3,cash_received=CASE WHEN $2='Contanti' THEN $3 ELSE 0 END,cash_change=0 WHERE id=$1",[id,method,total]);
+  }
+  await recalcClosedSessionTotals(client,sessionId);
   await client.query("COMMIT");
   res.json({ok:true});
  }catch(err){await client.query("ROLLBACK").catch(()=>{});next(err);}
