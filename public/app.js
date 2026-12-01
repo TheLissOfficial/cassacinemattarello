@@ -630,8 +630,8 @@ $("warehouseList").addEventListener("click", async e => {
     const summary = changes.map(x => {
       const product = warehouseItems.find(p => p.code === x.code);
       return `${product ? product.name : x.code}: ${x.quantity > 0 ? "+" : ""}${x.quantity}`;
-    }).join("\\n");
-    if (!confirm("Applicare tutte queste variazioni di magazzino?\\n\\n" + summary)) return;
+    }).join("\n");
+    if (!confirm("Applicare tutte queste variazioni di magazzino?\n\n" + summary)) return;
     applyAll.disabled = true;
     try {
       await api("/api/admin/warehouse/stock/bulk", { method:"POST", body:JSON.stringify({ changes }) });
