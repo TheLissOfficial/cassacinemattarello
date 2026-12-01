@@ -8,6 +8,13 @@ let authToken = localStorage.getItem("cinematta_token") || "";
 let simulationMode = false;
 const money = n => new Intl.NumberFormat("it-IT", { style:"currency", currency:"EUR" }).format(Number(n || 0));
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+// Il motivo dell'annullamento è obbligatorio (almeno 3 caratteri).
+function askVoidReason() {
+  const reason = (prompt("Motivo dell'annullamento (obbligatorio):") || "").trim();
+  if (!reason) { alert("Annullamento non eseguito: il motivo è obbligatorio."); return ""; }
+  if (reason.length < 3) { alert("Annullamento non eseguito: il motivo è troppo corto (minimo 3 caratteri)."); return ""; }
+  return reason;
+}
 const roleLabel = role => ({ operatore:"Cassiere", admin:"Amministratore", resocontista:"Resocontista", magazziniere:"Magazziniere" }[role] || role);
 async function api(url, options={}) {
   if (simulationMode) { if(url === "/api/sales/current") url="/api/sim/current"; else if(url === "/api/cash/open") url="/api/sim/open"; else if(url === "/api/sales") url="/api/sim/sales"; else if(url.startsWith("/api/cash/close/")) url="/api/sim/close"; }
@@ -304,10 +311,10 @@ $("reportsPanel").addEventListener("click", async e => {
   const deleteReport=e.target.closest("button[data-delete-report]");
   if(show) {
     const id=show.dataset.sales, box=$("sales-"+id); box.classList.toggle("hidden"); if(box.classList.contains("hidden")) return;
-    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row${x.voided_at ? ' sale-voided' : ''}"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}${x.voided_at ? ' <span class="void-badge">ANNULLATA</span>' : ""}<br><small>${esc(x.items||"")}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" && x.payment_method!=="Staff" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
+    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row${x.voided_at ? ' sale-voided' : ''}"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}${x.voided_at ? ' <span class="void-badge">ANNULLATA</span>' : ""}<br><small>${esc(x.items||"")}</small></span>${x.voided_at || x.payment_method === "Staff" || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" && x.payment_method!=="Staff" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
     return;
   }
-  if(cancel) { if(!confirm("Annullare questa vendita? Sarà esclusa da incassi e classifica.")) return; const reason=prompt("Motivo (facoltativo):")||"Annullata"; try { await api("/api/sales/"+cancel.dataset.voidSale+"/void",{method:"POST",body:JSON.stringify({reason})}); await loadReports(); await refreshCash(); } catch(err) { alert(err.message); } return; }
+  if(cancel) { if(!confirm("Annullare questa vendita? Sarà esclusa da incassi e classifica.")) return; const reason=askVoidReason(); if(!reason) return; try { await api("/api/sales/"+cancel.dataset.voidSale+"/void",{method:"POST",body:JSON.stringify({reason})}); await loadReports(); await refreshCash(); } catch(err) { alert(err.message); } return; }
   if(deleteReport) {
     const id=deleteReport.dataset.deleteReport;
     if(!confirm("Eliminare definitivamente il resoconto della cassa #"+id+" e tutte le sue vendite? L'operazione non si può annullare.")) return;
@@ -576,7 +583,7 @@ $("adminCashSessions").addEventListener("click", async e => {
         <div class="sale-row${x.voided_at ? ' sale-voided' : ''}">
           <span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}${x.voided_at ? ' <span class="void-badge">ANNULLATA</span>' : ''}
           <br><small>${esc(x.items || "")}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>
-          ${x.voided_at ? "" : `${x.payment_method !== "Staff" ? `<select data-admin-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-admin-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
+          ${x.voided_at || x.payment_method === "Staff" ? "" : `${x.payment_method !== "Staff" ? `<select data-admin-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-admin-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
         </div>`).join("") : "Nessuna transazione.";
     } catch (err) { box.textContent = err.message; }
     return;
@@ -584,7 +591,8 @@ $("adminCashSessions").addEventListener("click", async e => {
   if (cancel) {
     const id = cancel.dataset.adminVoidSale;
     if (!confirm("Annullare la transazione #" + id + "? Verrà esclusa dagli incassi e le quantità vendute torneranno in magazzino.")) return;
-    const reason = prompt("Motivo dell'annullamento:") || "Annullata da amministratore";
+    const reason = askVoidReason();
+    if (!reason) return;
     try {
       await api("/api/sales/" + id + "/void", {method:"POST", body:JSON.stringify({reason})});
       await refreshAdmin();

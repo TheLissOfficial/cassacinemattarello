@@ -670,8 +670,11 @@ app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Transazione non valida." });
-    const reason = String(req.body.reason || "Annullata").trim().slice(0,200);
+    const reason = String(req.body.reason || "").trim().slice(0,200);
+    if (reason.length < 3) return res.status(400).json({ error: "Il motivo dell'annullamento è obbligatorio (almeno 3 caratteri)." });
     const owner = req.user.role === "admin" ? "" : "AND user_id=$2";
+    const kind = await client.query("SELECT payment_method FROM sales WHERE id=$1", [id]);
+    if (kind.rowCount && kind.rows[0].payment_method === "Staff") return res.status(409).json({ error: "Gli omaggi Staff non si possono annullare." });
     await client.query("BEGIN");
     const r = await client.query("UPDATE sales SET voided_at=NOW(),voided_by=$2,void_reason=$3 WHERE id=$1 AND voided_at IS NULL " + owner + " RETURNING id,cash_session_id", [id,req.user.id,reason]);
     if (!r.rowCount) {
