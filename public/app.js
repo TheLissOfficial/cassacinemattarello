@@ -8,24 +8,6 @@ let authToken = localStorage.getItem("cinematta_token") || "";
 let simulationMode = false;
 const money = n => new Intl.NumberFormat("it-IT", { style:"currency", currency:"EUR" }).format(Number(n || 0));
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-
-const PAY_LABEL = { Contanti:"Contanti", POS:"POS", Staff:"Staff · omaggio" };
-// Riga di una transazione con tutti i dettagli; pfx="" (resoconti) o "admin-" (storico casse del pannello admin).
-function saleRowHtml(x, pfx, canEdit) {
-  const actions = x.voided_at || !canEdit ? "" : `<span class="sale-actions">${currentUser.role === "admin" ? `<select data-${pfx}payment-method="${x.id}" data-current="${esc(x.payment_method)}" aria-label="Modalità pagamento">${["Contanti","POS","Staff"].map(m => `<option value="${m}" ${x.payment_method === m ? "selected" : ""}>${PAY_LABEL[m]}</option>`).join("")}</select><button class="btn-action" data-${pfx}save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-${pfx}void-sale="${x.id}">${pfx ? "Annulla transazione" : "Annulla"}</button></span>`;
-  return `<div class="sale-row"><span class="sale-info"><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(PAY_LABEL[x.payment_method] || x.payment_method)}</span> · ${money(x.total)}<br><small>${esc(x.items || "")}${x.voided_at ? " · ANNULLATA" : ""}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>${actions}</div>`;
-}
-async function changeSalePayment(id, select) {
-  const to = select.value, from = select.dataset.current;
-  if (to === from) { alert("La transazione ha già questa modalità di pagamento."); return false; }
-  let msg = `Cambiare la vendita #${id} da ${PAY_LABEL[from]} a ${PAY_LABEL[to]}?`;
-  if (to === "Staff") msg += "\n\nGli importi verranno azzerati (omaggio, totale 0,00 €).";
-  if (from === "Staff") msg += "\n\nGli importi verranno ricalcolati con i prezzi attuali dei prodotti, senza sconti.";
-  if (!confirm(msg)) return false;
-  await api(`/api/admin/sales/${id}/payment-method`, { method:"PATCH", body:JSON.stringify({ paymentMethod:to }) });
-  alert("Modalità di pagamento aggiornata.");
-  return true;
-}
 const roleLabel = role => ({ operatore:"Cassiere", admin:"Amministratore", resocontista:"Resocontista", magazziniere:"Magazziniere" }[role] || role);
 async function api(url, options={}) {
   if (simulationMode) { if(url === "/api/sales/current") url="/api/sim/current"; else if(url === "/api/cash/open") url="/api/sim/open"; else if(url === "/api/sales") url="/api/sim/sales"; else if(url.startsWith("/api/cash/close/")) url="/api/sim/close"; }
@@ -315,14 +297,14 @@ $("showReports").onclick = async () => { const p=$("reportsPanel"); p.classList.
 $("reportsPanel").addEventListener("click", async e => {
   const show=e.target.closest("button[data-sales]");
   const paymentSave=e.target.closest("button[data-save-payment]");
-  if(paymentSave){const select=paymentSave.closest(".sale-row").querySelector("[data-payment-method]");try{if(await changeSalePayment(paymentSave.dataset.savePayment,select)){await loadReports();await refreshCash();}}catch(err){alert(err.message);}return;}
+  if(paymentSave){const select=paymentSave.closest(".sale-row").querySelector("[data-payment-method]");try{await api(`/api/admin/sales/${paymentSave.dataset.savePayment}/payment-method`,{method:"PATCH",body:JSON.stringify({paymentMethod:select.value})});alert("Modalità di pagamento aggiornata.");await loadReports();}catch(err){alert(err.message);}return;}
   const cancel=e.target.closest("button[data-void-sale]");
   const download=e.target.closest("button[data-report-id]");
   const pdf=e.target.closest("button[data-pdf-id]");
   const deleteReport=e.target.closest("button[data-delete-report]");
   if(show) {
     const id=show.dataset.sales, box=$("sales-"+id); box.classList.toggle("hidden"); if(box.classList.contains("hidden")) return;
-    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>saleRowHtml(x,"",currentUser.role!=="resocontista")).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
+    try { const d=await api("/api/reports/"+id+"/sales"); box.innerHTML=d.sales.length ? d.sales.map(x=>`<div class="sale-row"><span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}<br><small>${esc(x.items||"")}${x.voided_at?" · ANNULLATA":""}</small></span>${x.voided_at || currentUser.role === "resocontista" ? "" : `<span class="sale-actions">${currentUser.role==="admin" && x.payment_method!=="Staff" ? `<select data-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-void-sale="${x.id}">Annulla</button></span>`}</div>`).join("") : "Nessuna vendita."; } catch(err) { box.textContent=err.message; }
     return;
   }
   if(cancel) { if(!confirm("Annullare questa vendita? Sarà esclusa da incassi e classifica.")) return; const reason=prompt("Motivo (facoltativo):")||"Annullata"; try { await api("/api/sales/"+cancel.dataset.voidSale+"/void",{method:"POST",body:JSON.stringify({reason})}); await loadReports(); await refreshCash(); } catch(err) { alert(err.message); } return; }
@@ -571,7 +553,9 @@ $("adminCashSessions").addEventListener("click", async e => {
   if (savePay) {
     const select = savePay.parentElement.querySelector("[data-admin-payment-method]");
     try {
-      if (await changeSalePayment(savePay.dataset.adminSavePayment, select)) { await refreshAdmin(); await refreshCash(); }
+      await api(`/api/admin/sales/${savePay.dataset.adminSavePayment}/payment-method`, { method:"PATCH", body:JSON.stringify({ paymentMethod:select.value }) });
+      await refreshAdmin();
+      alert("Modalità di pagamento aggiornata.");
     } catch (err) { alert(err.message); }
     return;
   }
@@ -583,7 +567,12 @@ $("adminCashSessions").addEventListener("click", async e => {
     box.textContent = "Caricamento transazioni...";
     try {
       const data = await api("/api/reports/" + id + "/sales");
-      box.innerHTML = data.sales.length ? data.sales.map(x => saleRowHtml(x, "admin-", true)).join("") : "Nessuna transazione.";
+      box.innerHTML = data.sales.length ? data.sales.map(x => `
+        <div class="sale-row">
+          <span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}
+          <br><small>${esc(x.items || "")}${x.voided_at ? " · ANNULLATA" : ""}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>
+          ${x.voided_at ? "" : `${x.payment_method !== "Staff" ? `<select data-admin-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-admin-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
+        </div>`).join("") : "Nessuna transazione.";
     } catch (err) { box.textContent = err.message; }
     return;
   }
