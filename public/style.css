@@ -182,3 +182,25 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 .pay-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.72rem;font-weight:700;color:#0b0f19;background:#9aa7ba}.pay-Contanti{background:#2ed573}.pay-POS{background:#00c8c9}.pay-Staff{background:#a98bff}
 .void-badge{display:inline-block;padding:2px 10px;border-radius:10px;background:#d0102f;color:#fff;font-weight:800;font-size:.8rem;letter-spacing:.04em}
 .sale-voided{background:rgba(208,16,47,.12);border-left:4px solid #d0102f;padding-left:8px}.sale-voided b,.sale-voided small{opacity:.75}
+
+/* ===== Rifinitura layout (desktop + mobile) ===== */
+.admin-row > span:first-child { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }
+.stock-form { flex:0 1 auto; max-width:100%; }
+.stock-form button { padding:7px 9px; font-size:.8rem; white-space:nowrap; }
+.sale-row { border-left:4px solid transparent; padding-left:8px; }
+.sale-row > span:first-child { min-width:0; overflow-wrap:anywhere; }
+.sale-row > span:last-child { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+.sale-list select[data-payment-method], .sale-list select[data-admin-payment-method], select[data-payment-method], select[data-admin-payment-method] { background:#1c2538; color:#fff; border:1px solid #2e3d59; border-radius:4px; padding:6px 8px; font-size:.8rem; }
+.sale-list .sale-row:last-child { border-bottom:0; }
+@media(max-width:640px) {
+  .admin-row > span.stock-form { grid-template-columns:repeat(6,1fr); }
+  .stock-form > .stock-badge { grid-column:span 2; justify-self:start; padding:2px 10px; }
+  .stock-form > input { grid-column:span 2; }
+  .stock-form > button { grid-column:span 3; font-size:.82rem; padding:7px 6px; white-space:normal; }
+  .stock-form > button[data-add-stock] { grid-column:span 2; }
+  .sale-row > span:last-child { width:100%; justify-content:stretch; }
+  .sale-row > span:last-child > select { flex:1 1 100px; min-height:44px; }
+  .sale-row > span:last-child > button { flex:1 1 90px; }
+  .report-row, .admin-row { word-break:break-word; }
+  .admin-row > span:first-child { flex:none; }
+}
