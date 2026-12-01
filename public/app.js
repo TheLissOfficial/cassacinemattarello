@@ -504,12 +504,16 @@ $("expiredProductReports").addEventListener("click", async e => {
   try { await api(`/api/expired-products/${button.dataset.resolveExpired}/resolve`, { method:"POST", body:"{}" }); await refreshExpiredProductReports(); }
   catch (err) { alert(err.message); }
 });
-function openExpiredProductReminder() {
+async function openExpiredProductReminder() {
+  // Dati freschi dal server: la quantità segnalabile dipende dalle scorte attuali.
+  try { if (!simulationMode) await refreshPosProducts(); } catch (err) { return showError(err.message); }
+  const available = products.filter(p => Number(p.stock) > 0);
+  if (!available.length) return showError("Nessun prodotto con scorte da segnalare: tutti i prodotti sono esauriti.");
   const select = $("expiredProductSelect");
-  select.innerHTML = products.map(p => `<option value="${esc(p.code)}">${esc(p.name)} · disponibili: ${p.stock}</option>`).join("");
+  select.innerHTML = available.map(p => `<option value="${esc(p.code)}">${esc(p.name)} · disponibili: ${p.stock}</option>`).join("");
   $("expiredProductQuantity").value = "";
-  $("expiredProductQuantity").max = products[0]?.stock || 0;
-  $("expiredProductAvailability").textContent = products.length ? `Disponibili: ${products[0].stock}` : "Nessun prodotto disponibile.";
+  $("expiredProductQuantity").max = available[0].stock;
+  $("expiredProductAvailability").textContent = `Disponibili: ${available[0].stock}`;
   $("expiredProductModal").classList.remove("hidden");
 }
 $("reportExpiredProduct").onclick = openExpiredProductReminder;
@@ -525,6 +529,7 @@ $("submitExpiredProduct").onclick = async () => {
   const product = products.find(p => p.code === $("expiredProductSelect").value);
   const quantity = Number($("expiredProductQuantity").value);
   if (!product || !Number.isInteger(quantity) || quantity <= 0 || quantity > product.stock) {
+    if (product && product.stock <= 0) return showError(product.name + ": non ci sono pezzi in magazzino da segnalare.");
     return showError(`Inserisci una quantità intera da 1 a ${product?.stock ?? 0}.`);
   }
   try {
