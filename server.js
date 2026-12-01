@@ -639,6 +639,14 @@ app.get("/api/reports/:id/sales", auth, reportReader, async (req, res, next) => 
     res.json({ sales: r.rows });
   } catch (err) { next(err); }
 });
+// Se la cassa è già chiusa, i totali Contanti/POS salvati alla chiusura vanno ricalcolati
+// dopo ogni correzione fatta da un amministratore (annullo o cambio pagamento).
+async function recalcClosedSessionTotals(client, sessionId) {
+  await client.query(`UPDATE cash_sessions c SET
+      closing_cash=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='Contanti'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL),
+      closing_pos=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='POS'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL)
+    WHERE c.id=$1 AND c.closed_at IS NOT NULL`, [sessionId]);
+}
 app.patch("/api/admin/sales/:id/payment-method",auth,adminOnly,async(req,res,next)=>{
  const client=await pool.connect();
  try{
@@ -651,11 +659,7 @@ app.patch("/api/admin/sales/:id/payment-method",auth,adminOnly,async(req,res,nex
   // Gli omaggi Staff hanno totale 0 e scalano il limite per cassa: non si convertono né da né verso Staff.
   if(sale.rows[0].payment_method==="Staff"){await client.query("ROLLBACK");return res.status(409).json({error:"Un omaggio Staff non può cambiare modalità di pagamento."});}
   await client.query("UPDATE sales SET payment_method=$2,cash_received=CASE WHEN $2='Contanti' THEN total ELSE 0 END,cash_change=0 WHERE id=$1",[id,method]);
-  // Se la cassa è già chiusa, i totali Contanti/POS salvati alla chiusura vanno ricalcolati.
-  await client.query(`UPDATE cash_sessions c SET
-      closing_cash=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='Contanti'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL),
-      closing_pos=(SELECT COALESCE(SUM(total) FILTER (WHERE payment_method='POS'),0) FROM sales WHERE cash_session_id=c.id AND voided_at IS NULL)
-    WHERE c.id=$1 AND c.closed_at IS NOT NULL`,[sale.rows[0].cash_session_id]);
+  await recalcClosedSessionTotals(client,sale.rows[0].cash_session_id);
   await client.query("COMMIT");
   res.json({ok:true});
  }catch(err){await client.query("ROLLBACK").catch(()=>{});next(err);}
@@ -669,7 +673,7 @@ app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
     const reason = String(req.body.reason || "Annullata").trim().slice(0,200);
     const owner = req.user.role === "admin" ? "" : "AND user_id=$2";
     await client.query("BEGIN");
-    const r = await client.query("UPDATE sales SET voided_at=NOW(),voided_by=$2,void_reason=$3 WHERE id=$1 AND voided_at IS NULL " + owner + " RETURNING id", [id,req.user.id,reason]);
+    const r = await client.query("UPDATE sales SET voided_at=NOW(),voided_by=$2,void_reason=$3 WHERE id=$1 AND voided_at IS NULL " + owner + " RETURNING id,cash_session_id", [id,req.user.id,reason]);
     if (!r.rowCount) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Transazione non trovata, già annullata o non appartenente al tuo account." });
@@ -680,6 +684,7 @@ app.post("/api/sales/:id/void", auth, cashierOnly, async (req, res, next) => {
       FROM (SELECT product_id, SUM(quantity)::int AS q FROM sale_items WHERE sale_id=$1 AND product_id IS NOT NULL GROUP BY product_id) x
       WHERE p.id = x.product_id
     `, [id]);
+    await recalcClosedSessionTotals(client, r.rows[0].cash_session_id);
     await client.query("COMMIT");
     res.json({ ok:true });
   } catch (err) {

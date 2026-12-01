@@ -549,6 +549,16 @@ async function refreshAdmin() {
 $("adminCashSessions").addEventListener("click", async e => {
   const toggle = e.target.closest("button[data-admin-sales]");
   const cancel = e.target.closest("button[data-admin-void-sale]");
+  const savePay = e.target.closest("button[data-admin-save-payment]");
+  if (savePay) {
+    const select = savePay.parentElement.querySelector("[data-admin-payment-method]");
+    try {
+      await api(`/api/admin/sales/${savePay.dataset.adminSavePayment}/payment-method`, { method:"PATCH", body:JSON.stringify({ paymentMethod:select.value }) });
+      await refreshAdmin();
+      alert("Modalità di pagamento aggiornata.");
+    } catch (err) { alert(err.message); }
+    return;
+  }
   if (toggle) {
     const id = toggle.dataset.adminSales;
     const box = $("admin-sales-" + id);
@@ -561,7 +571,7 @@ $("adminCashSessions").addEventListener("click", async e => {
         <div class="sale-row">
           <span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · ${money(x.total)}
           <br><small>${esc(x.items || "")}${x.voided_at ? " · ANNULLATA" : ""}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>
-          ${x.voided_at ? "" : `<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
+          ${x.voided_at ? "" : `${x.payment_method !== "Staff" ? `<select data-admin-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-admin-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
         </div>`).join("") : "Nessuna transazione.";
     } catch (err) { box.textContent = err.message; }
     return;
