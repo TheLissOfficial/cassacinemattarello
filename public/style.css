@@ -204,3 +204,26 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
   .report-row, .admin-row { word-break:break-word; }
   .admin-row > span:first-child { flex:none; }
 }
+
+/* ===== Cassa da mobile: prodotti prima, poi carrello, gestione in fondo ===== */
+.cart-bar { display:none; }
+@media(max-width:1000px) {
+  body:not(.report-view) .main-center { order:1; min-height:0; }
+  body:not(.report-view) .sidebar-right { order:2; min-height:0; }
+  body:not(.report-view) .sidebar-left { order:3; }
+  body:not(.report-view) .pos-container { padding-bottom:84px; }
+  .cart-table-wrapper { min-height:90px; max-height:42vh; }
+  .cart-bar { position:fixed; left:8px; right:8px; bottom:8px; z-index:900; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; background:#ff2a7a; color:#fff; border-radius:12px; text-decoration:none; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,.5); }
+  .cart-bar #cartBarTotal { font-size:1.15rem; }
+  .cart-bar .go { background:rgba(0,0,0,.25); padding:6px 12px; border-radius:8px; }
+  body.report-view .cart-bar, #posContainer.hidden ~ .cart-bar { display:none; }
+}
+@media(max-width:640px) {
+  .product-grid { grid-template-columns:repeat(2,1fr); gap:10px; margin-top:10px; }
+  .product-btn { aspect-ratio:auto; min-height:92px; }
+  .product-name { font-size:.95rem; }
+  .payment-buttons button, .btn-noi { min-height:50px; font-size:1rem; }
+  .cart-table th,.cart-table td { padding:10px 6px; }
+  .cart-table button { min-height:36px; min-width:36px; }
+  #cashInput { min-height:46px; font-size:1.05rem; }
+}

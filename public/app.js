@@ -196,6 +196,7 @@ function renderCart() {
       <td><button data-action="discount" data-i="${i}">%</button> <button data-action="remove" data-i="${i}">X</button></td>
     </tr>`).join("");
   $("totalDisplay").textContent = money(totalCart());
+  if ($("cartBarTotal")) { $("cartBarTotal").textContent = money(totalCart()); $("cartBarCount").textContent = cart.reduce((n, i) => n + (Number(i.qty ?? i.quantity) || 0), 0); }
   showError("");
 }
 $("cartTableBody").addEventListener("click", e => {
