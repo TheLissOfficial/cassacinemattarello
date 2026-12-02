@@ -31,7 +31,9 @@ function showError(message) {
   $("alertOverlay").classList.remove("hidden");
   $("alertOk").focus();
 }
-function closeAlert() { $("alertOverlay").classList.add("hidden"); if (!$("posContainer").classList.contains("hidden")) $("barcodeScanInput").focus(); }
+// Su telefono/tablet il focus automatico aprirebbe la tastiera: lo si fa solo su computer
+function focusBarcode() { if (window.matchMedia("(pointer: coarse)").matches || window.innerWidth <= 1000) return; $("barcodeScanInput").focus(); }
+function closeAlert() { $("alertOverlay").classList.add("hidden"); if (!$("posContainer").classList.contains("hidden")) focusBarcode(); }
 $("alertOk").onclick = closeAlert;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("alertOverlay").classList.contains("hidden")) closeAlert(); });
 function totalCart() { return cart.reduce((sum, item) => sum + item.price * item.quantity * (1-item.discount/100), 0); }
@@ -79,7 +81,7 @@ async function start() {
     products = (await api("/api/products")).products;
     renderProducts();
     await refreshCash();
-    $("barcodeScanInput").focus();
+    focusBarcode();
   } catch (_) {
     $("loginOverlay").classList.remove("hidden");
     $("posContainer").classList.add("hidden");
@@ -114,7 +116,7 @@ function renderProducts() {
     button.className = "product-btn" + (soldOut ? " sold-out" : "");
     button.disabled = soldOut;
     button.innerHTML = `<span class="product-name">${esc(product.name)}</span><span class="product-price">${money(product.price)}</span><span class="product-category">${esc(product.category)}</span>${soldOut ? `<span class="product-stock out">ESAURITO</span>` : low ? `<span class="product-stock low">Disponibili: ${product.stock}</span>` : ""}`;
-    button.addEventListener("click", () => { addProduct(product); $("barcodeScanInput").focus(); });
+    button.addEventListener("click", () => { addProduct(product); focusBarcode(); });
     grid.appendChild(button);
   });
 }
@@ -289,7 +291,7 @@ async function refreshCash() {
   $("sessionTotal").textContent = `Incasso cassa: ${money(data.totals.revenue)}`;
   if (data.noi) $("noiInfo").textContent = `Omaggi Staff usati in questa cassa: ${data.noi.used} su ${data.noi.limit}`;
   $("salesStatsList").innerHTML = data.items.length ? data.items.map(x => `<div>• ${x.quantity} di ${esc(x.name)}</div>`).join("") : "Nessuna vendita effettuata.";
-  $("barcodeScanInput").focus();
+  focusBarcode();
 }
 async function loadReports() {
   const panel = $("reportsPanel");
