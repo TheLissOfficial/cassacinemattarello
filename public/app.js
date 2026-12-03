@@ -132,7 +132,7 @@ function addProduct(product) {
   const found = cart.find(x => x.code === product.code && x.discount === 0);
   if (found) found.quantity++;
   else cart.push({ code:product.code, name:product.name, price:Number(product.price), quantity:1, discount:0 });
-  renderCart();
+  renderCart(found ? cart.indexOf(found) : cart.length - 1);
 }
 let barcodeIdleTimer = null;
 let lastBarcodeKeyAt = 0;
@@ -187,9 +187,18 @@ $("addTicket").onclick = () => {
   if (!Number.isFinite(price) || price <= 0) return showError("Inserisci un prezzo biglietto valido.");
   cart.push({ ticket:true, name:"Biglietto Cinema", price, quantity:1, discount:0 });
   $("ticketPriceInput").value = "";
-  renderCart();
+  renderCart(cart.length - 1);
 };
-function renderCart() {
+// Porta in vista nel carrello l'ultimo prodotto aggiunto/selezionato (scorre solo il carrello, non la pagina)
+function scrollCartTo(index) {
+  const wrap = document.querySelector(".cart-table-wrapper"), row = $("cartTableBody").rows[index];
+  if (!wrap || !row) return;
+  const head = wrap.querySelector("thead") ? wrap.querySelector("thead").offsetHeight : 0;
+  const top = row.offsetTop, bottom = top + row.offsetHeight;
+  if (top - head < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - head);
+  else if (bottom > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom - wrap.clientHeight + 4;
+}
+function renderCart(focusIndex) {
   $("cartTableBody").innerHTML = cart.map((item,i) => `
     <tr>
       <td>${esc(item.name)}${item.discount ? `<br><small>(-${item.discount}%)</small>` : ""}</td>
@@ -200,6 +209,7 @@ function renderCart() {
   $("totalDisplay").textContent = money(totalCart());
   if ($("cartBarTotal")) { $("cartBarTotal").textContent = money(totalCart()); $("cartBarCount").textContent = cart.reduce((n, i) => n + (Number(i.qty ?? i.quantity) || 0), 0); }
   showError("");
+  if (Number.isInteger(focusIndex)) scrollCartTo(focusIndex);
 }
 $("cartTableBody").addEventListener("click", e => {
   const b = e.target.closest("button[data-action]");
