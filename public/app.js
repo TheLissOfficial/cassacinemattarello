@@ -65,6 +65,7 @@ async function start() {
     $("simulationToggleClosed").classList.toggle("hidden",currentUser.role!=="admin");
     document.body.classList.toggle("report-view", reportOnly);
     $("showReports").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
+    $("showRanking").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
     $("showReportsClosed").classList.toggle("hidden", !["admin","resocontista"].includes(currentUser.role));
     $("reportExpiredProduct").classList.toggle("hidden", !["admin","operatore"].includes(currentUser.role));
     if (reportOnly) {
