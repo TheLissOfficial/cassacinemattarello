@@ -236,3 +236,9 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 .cart-table td:first-child, .cart-table th:first-child { white-space:normal; }
 .cart-table th, .cart-table td { padding:8px 4px; }
 @media(max-width:640px){ .cart-table th,.cart-table td { padding:10px 6px; } .qty-ctl button { min-width:40px; min-height:40px; } }
+
+/* Carrello: altezza limitata con scorrimento interno (la pagina non si allunga) */
+@media(min-width:1001px) {
+  .cart-table-wrapper { flex:0 1 auto; min-height:200px; max-height:calc(100vh - 500px); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ff2a7a #0f1521; }
+  .cart-table thead th { position:sticky; top:0; background:#0f1521; z-index:1; }
+}
