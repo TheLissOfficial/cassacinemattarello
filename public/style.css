@@ -235,3 +235,4 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 .cart-table th, .cart-table td { white-space:nowrap; }
 .cart-table td:first-child, .cart-table th:first-child { white-space:normal; }
 .cart-table th, .cart-table td { padding:8px 4px; }
+@media(max-width:640px){ .cart-table th,.cart-table td { padding:10px 6px; } .qty-ctl button { min-width:40px; min-height:40px; } }
