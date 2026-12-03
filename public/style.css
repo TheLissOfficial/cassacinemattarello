@@ -227,3 +227,11 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
   .cart-table button { min-height:36px; min-width:36px; }
   #cashInput { min-height:46px; font-size:1.05rem; }
 }
+/* Carrello: pulsanti +/-/%/X grandi e affiancati (touch) */
+.qty-ctl { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.qty-ctl b { min-width:18px; text-align:center; }
+.qty-ctl button { min-width:34px; min-height:34px; padding:0; font-size:1.15rem; font-weight:700; line-height:1; background:#1c2538; color:#fff; border:1px solid #2e3d59; border-radius:6px; }
+.qty-ctl button:active { background:#ff2a7a; border-color:#ff2a7a; }
+.cart-table th, .cart-table td { white-space:nowrap; }
+.cart-table td:first-child, .cart-table th:first-child { white-space:normal; }
+.cart-table th, .cart-table td { padding:8px 4px; }

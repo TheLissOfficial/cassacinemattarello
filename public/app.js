@@ -193,9 +193,9 @@ function renderCart() {
   $("cartTableBody").innerHTML = cart.map((item,i) => `
     <tr>
       <td>${esc(item.name)}${item.discount ? `<br><small>(-${item.discount}%)</small>` : ""}</td>
-      <td><button data-action="minus" data-i="${i}">−</button> ${item.quantity} <button data-action="plus" data-i="${i}">+</button></td>
+      <td><span class="qty-ctl"><button data-action="minus" data-i="${i}" aria-label="Diminuisci">−</button><b>${item.quantity}</b><button data-action="plus" data-i="${i}" aria-label="Aumenta">+</button></span></td>
       <td>${money(item.price*item.quantity*(1-item.discount/100))}</td>
-      <td><button data-action="discount" data-i="${i}">%</button> <button data-action="remove" data-i="${i}">X</button></td>
+      <td><span class="qty-ctl"><button data-action="discount" data-i="${i}" aria-label="Sconto">%</button><button data-action="remove" data-i="${i}" aria-label="Rimuovi">X</button></span></td>
     </tr>`).join("");
   $("totalDisplay").textContent = money(totalCart());
   if ($("cartBarTotal")) { $("cartBarTotal").textContent = money(totalCart()); $("cartBarCount").textContent = cart.reduce((n, i) => n + (Number(i.qty ?? i.quantity) || 0), 0); }
