@@ -242,3 +242,9 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
   .cart-table-wrapper { flex:0 0 auto; height:calc(100vh - 344px); min-height:220px; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ff2a7a #0f1521; }
   .cart-table thead th { position:sticky; top:0; background:#0f1521; z-index:1; }
 }
+
+/* Elenco venduti sotto "Incasso cassa": compatto, con slider interno */
+.sales-stats { max-height:92px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#ff2a7a #0f1521; line-height:1.35; }
+.sales-stats::-webkit-scrollbar { width:8px; }
+.sales-stats::-webkit-scrollbar-thumb { background:#ff2a7a; border-radius:4px; }
+.sales-stats::-webkit-scrollbar-track { background:#0f1521; }
