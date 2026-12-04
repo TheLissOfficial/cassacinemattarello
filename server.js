@@ -245,6 +245,8 @@ function cashierOnly(req, res, next) {
   roleDenied(res, req.user.role === "resocontista" ? "Il ruolo Resocontista è in sola lettura." : null);
 }
 // Resoconti delle casse (elenco, transazioni, PDF, CSV).
+// Prenotazione: 0,50 € ogni 5 persone (1-5 → 0,50 €; 6-10 → 1,00 €; 11-15 → 1,50 € ...). Il prezzo lo calcola sempre il server.
+function bookingFor(item){const n=Number(item.people);if(!Number.isInteger(n)||n<1||n>1000)return null;return{name:"Prenotazione ("+n+(n===1?" persona)":" persone)"),price:Math.ceil(n/5)*0.5};}
 function reportReader(req, res, next) {
   if (["admin", "resocontista"].includes(req.user.role)) return next();
   roleDenied(res);
@@ -280,7 +282,7 @@ app.post("/api/sim/sales",auth,adminOnly,(req,res)=>{
   if(!["Contanti","POS","Staff"].includes(paymentMethod)||!Array.isArray(items)||!items.length||items.length>100)return res.status(400).json({error:"Dati di vendita non validi."});
   const isNoi=paymentMethod==="Staff";
   if(isNoi){
-    if(items.some(i=>!i.code))return res.status(400).json({error:"Staff vale solo per i prodotti, non per i biglietti."});
+    if(items.some(i=>!i.code))return res.status(400).json({error:"Staff vale solo per i prodotti, non per biglietti e prenotazioni."});
     const used=sim.sales.filter(x=>x.payment_method==="Staff").reduce((n,x)=>n+x.items.reduce((m,i)=>m+i.quantity,0),0);
     const asked=items.reduce((n,i)=>n+Number(i.quantity||0),0);
     if(used+asked>STAFF_LIMIT)return res.status(409).json({error:`Staff: in questa cassa ne restano ${Math.max(0,STAFF_LIMIT-used)} su ${STAFF_LIMIT}. Omaggio non registrato.`});
@@ -290,7 +292,7 @@ app.post("/api/sim/sales",auth,adminOnly,(req,res)=>{
     const quantity=Number(item.quantity),discount=Number(item.discount||0),discountReason=String(item.discountReason||"").trim().slice(0,250);
     if(!Number.isInteger(quantity)||quantity<1||quantity>999||!Number.isFinite(discount)||discount<0||discount>100)return res.status(400).json({error:"Quantità o sconto non validi."});
     if(discount>0&&!discountReason)return res.status(400).json({error:"Inserisci la motivazione obbligatoria dello sconto."});
-    let p;if(item.code){p=productByCode.get(String(item.code));if(isNoi&&p&&p.staffGiftAllowed===false)return res.status(409).json({error:p.name+": questo prodotto non può essere regalato allo Staff."});}else if(item.ticket===true){const price=Number(item.price);if(!Number.isFinite(price)||price<=0||price>1000)return res.status(400).json({error:"Prezzo biglietto non valido."});p={name:"Biglietto Cinema",price};}
+    let p;if(item.code){p=productByCode.get(String(item.code));if(isNoi&&p&&p.staffGiftAllowed===false)return res.status(409).json({error:p.name+": questo prodotto non può essere regalato allo Staff."});}else if(item.ticket===true){const price=Number(item.price);if(!Number.isFinite(price)||price<=0||price>1000)return res.status(400).json({error:"Prezzo biglietto non valido."});p={name:"Biglietto Cinema",price};}else if(item.booking===true){p=bookingFor(item);if(!p)return res.status(400).json({error:"Numero di persone non valido per la prenotazione."});}
     if(!p)return res.status(400).json({error:"Prodotto non valido."});
     const price=isNoi?0:Number(p.price);total+=price*quantity*(1-discount/100);normalized.push({name:p.name,quantity,price,discount:isNoi?0:discount,discountReason:isNoi? "":discountReason});
   }
@@ -491,7 +493,7 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
       }
       if (discount > 0 && !discountReason) return res.status(400).json({ error: "Inserisci la motivazione obbligatoria dello sconto." });
       if (isNoi) {
-        if (!item.code) return res.status(400).json({ error: "Staff vale solo per i prodotti, non per i biglietti." });
+        if (!item.code) return res.status(400).json({ error: "Staff vale solo per i prodotti, non per biglietti e prenotazioni." });
         noiQuantity += quantity;
       }
       let product;
@@ -503,6 +505,10 @@ app.post("/api/sales", auth, cashierOnly, async (req, res, next) => {
         const price = Number(item.price);
         if (!Number.isFinite(price) || price <= 0 || price > 1000) return res.status(400).json({ error: "Prezzo biglietto non valido." });
         product = { id: null, code: null, name: "Biglietto Cinema", price };
+      } else if (item.booking === true) {
+        product = bookingFor(item);
+        if (!product) return res.status(400).json({ error: "Numero di persone non valido per la prenotazione." });
+        product = { id: null, code: null, ...product };
       } else {
         return res.status(400).json({ error: "Riga vendita non valida." });
       }

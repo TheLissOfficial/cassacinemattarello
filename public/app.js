@@ -109,6 +109,12 @@ $("logoutWarehouse").onclick = logoutNow;
 function renderProducts() {
   const grid = $("productGrid");
   grid.innerHTML = "";
+  // Prenotazione: tessera fissa, sempre la prima. Chiede il numero di persone (0,50 € ogni 5).
+  const booking = document.createElement("button");
+  booking.className = "product-btn booking-btn";
+  booking.innerHTML = `<span class="product-name">Prenotazione</span><span class="product-price">${money(0.5)}</span><span class="product-category">PERSONE</span>`;
+  booking.addEventListener("click", () => openBooking());
+  grid.appendChild(booking);
   products.forEach(product => {
     // Prodotto a 0 scorte: non si può vendere. (In simulazione le scorte non contano: non vengono toccate.)
     const soldOut = !simulationMode && Number.isFinite(product.stock) && product.stock <= 0;
@@ -126,6 +132,27 @@ function stockLeft(product) {
   if (simulationMode || !Number.isFinite(product.stock)) return Infinity;
   return product.stock - cart.filter(x => x.code === product.code).reduce((s, x) => s + x.quantity, 0);
 }
+function bookingPrice(n) { return Math.ceil(n / 5) * 0.5; }
+function openBooking() {
+  $("bookingPeople").value = 1; updateBookingPrice();
+  $("bookingModal").classList.remove("hidden");
+  setTimeout(() => { $("bookingPeople").focus(); $("bookingPeople").select(); }, 50);
+}
+function updateBookingPrice() {
+  const n = Number($("bookingPeople").value);
+  const ok = Number.isInteger(n) && n >= 1 && n <= 1000;
+  $("bookingPrice").textContent = ok ? money(bookingPrice(n)) : "—";
+}
+$("bookingPeople").addEventListener("input", updateBookingPrice);
+$("bookingPeople").addEventListener("keydown", e => { if (e.key === "Enter") $("confirmBooking").click(); });
+$("cancelBooking").onclick = () => $("bookingModal").classList.add("hidden");
+$("confirmBooking").onclick = () => {
+  const n = Number($("bookingPeople").value);
+  if (!Number.isInteger(n) || n < 1 || n > 1000) return alert("Inserisci un numero di persone valido (da 1 a 1000).");
+  cart.push({ booking:true, people:n, name:`Prenotazione (${n} ${n === 1 ? "persona" : "persone"})`, price:bookingPrice(n), quantity:1, discount:0 });
+  $("bookingModal").classList.add("hidden");
+  renderCart(cart.length - 1);
+};
 function addProduct(product) {
   if (stockLeft(product) < 1) {
     return showError(product.stock <= 0 ? `${product.name}: esaurito.` : `${product.name}: disponibili solo ${product.stock}.`);
@@ -262,6 +289,7 @@ async function pay(method) {
   try {
     const items = cart.map(item => ({
       code:item.code || null, ticket:Boolean(item.ticket), price:item.ticket ? item.price : undefined,
+      booking:Boolean(item.booking), people:item.booking ? item.people : undefined,
       quantity:item.quantity, discount:item.discount, discountReason:item.discountReason || ""
     }));
     const result = await api("/api/sales", { method:"POST", body:JSON.stringify({ paymentMethod:method, items, cashReceived }) });
@@ -280,7 +308,7 @@ async function pay(method) {
 $("payCash").onclick = () => pay("Contanti");
 $("payPos").onclick = () => pay("POS");
 $("payNoi").onclick = () => {
-  if (cart.some(i => i.ticket)) return showError("Staff vale solo per i prodotti, non per i biglietti.");
+  if (cart.some(i => i.ticket || i.booking)) return showError("Staff vale solo per i prodotti, non per biglietti e prenotazioni.");
   if (!confirm("Registrare questi prodotti come omaggio Staff (gratis, scalati dal magazzino)?")) return;
   pay("Staff");
 };

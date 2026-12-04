@@ -248,3 +248,7 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 .sales-stats::-webkit-scrollbar { width:8px; }
 .sales-stats::-webkit-scrollbar-thumb { background:#ff2a7a; border-radius:4px; }
 .sales-stats::-webkit-scrollbar-track { background:#0f1521; }
+
+/* Prenotazione: tessera fissa in prima posizione */
+.product-btn.booking-btn { border-color:#00d4d4; background:linear-gradient(160deg,#16243a,#10303a); }
+.product-btn.booking-btn .product-category { color:#00d4d4; }

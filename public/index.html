@@ -26,6 +26,18 @@
     </div>
   </div>
 
+  <div id="bookingModal" class="modal hidden">
+    <div class="modal-content">
+      <h3>Prenotazione</h3>
+      <p class="muted">Quante persone ci sono?</p>
+      <input type="number" id="bookingPeople" min="1" max="1000" step="1" inputmode="numeric" value="1" class="modal-input">
+      <p class="muted">Prezzo: <b id="bookingPrice">0,50 €</b> <span id="bookingHint">(0,50 € ogni 5 persone)</span></p>
+      <div class="modal-buttons">
+        <button id="confirmBooking" class="btn-success">Aggiungi</button>
+        <button id="cancelBooking" class="btn-danger">Annulla</button>
+      </div>
+    </div>
+  </div>
   <div id="discountModal" class="modal hidden">
     <div class="modal-content">
       <h3>Applica sconto</h3>
