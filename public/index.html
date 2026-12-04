@@ -38,6 +38,19 @@
     </div>
   </div>
 
+  <div id="passwordModal" class="modal hidden" style="z-index:1200">
+    <form id="passwordForm" class="modal-content">
+      <h3>Cambia password</h3>
+      <p class="muted">Account: <b id="passwordUserLabel"></b>. La password attuale non è visibile. L'utente dovrà accedere di nuovo.</p>
+      <input id="newPasswordA" type="password" class="modal-input" placeholder="Nuova password (min. 12 caratteri)" minlength="12" autocomplete="new-password" required>
+      <input id="newPasswordB" type="password" class="modal-input" placeholder="Ripeti la nuova password" minlength="12" autocomplete="new-password" required>
+      <div class="modal-buttons">
+        <button class="btn-success" type="submit">Salva</button>
+        <button class="btn-danger" type="button" id="cancelPasswordChange">Annulla</button>
+      </div>
+    </form>
+  </div>
+
   <div id="adminModal" class="modal hidden">
     <div class="modal-content admin-modal">
       <div class="admin-heading">
