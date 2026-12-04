@@ -140,7 +140,7 @@ function openBooking() {
 }
 function updateBookingPrice() {
   const n = Number($("bookingPeople").value);
-  const ok = Number.isInteger(n) && n >= 1 && n <= 1000;
+  const ok = Number.isInteger(n) && n >= 1 && n <= 148;
   $("bookingPrice").textContent = ok ? money(bookingPrice(n)) : "—";
 }
 $("bookingPeople").addEventListener("input", updateBookingPrice);
@@ -148,7 +148,7 @@ $("bookingPeople").addEventListener("keydown", e => { if (e.key === "Enter") $("
 $("cancelBooking").onclick = () => $("bookingModal").classList.add("hidden");
 $("confirmBooking").onclick = () => {
   const n = Number($("bookingPeople").value);
-  if (!Number.isInteger(n) || n < 1 || n > 1000) return alert("Inserisci un numero di persone valido (da 1 a 1000).");
+  if (!Number.isInteger(n) || n < 1 || n > 148) return alert("Inserisci un numero di persone valido (da 1 a 148).");
   cart.push({ booking:true, people:n, name:`Prenotazione (${n} ${n === 1 ? "persona" : "persone"})`, price:bookingPrice(n), quantity:1, discount:0 });
   $("bookingModal").classList.add("hidden");
   renderCart(cart.length - 1);

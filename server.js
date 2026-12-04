@@ -245,8 +245,8 @@ function cashierOnly(req, res, next) {
   roleDenied(res, req.user.role === "resocontista" ? "Il ruolo Resocontista è in sola lettura." : null);
 }
 // Resoconti delle casse (elenco, transazioni, PDF, CSV).
-// Prenotazione: 0,50 € ogni 5 persone (1-5 → 0,50 €; 6-10 → 1,00 €; 11-15 → 1,50 € ...). Il prezzo lo calcola sempre il server.
-function bookingFor(item){const n=Number(item.people);if(!Number.isInteger(n)||n<1||n>1000)return null;return{name:"Prenotazione ("+n+(n===1?" persona)":" persone)"),price:Math.ceil(n/5)*0.5};}
+// Prenotazione (da 1 a 148 persone): 0,50 € ogni 5 persone (1-5 → 0,50 €; 6-10 → 1,00 €; 11-15 → 1,50 € ...). Il prezzo lo calcola sempre il server.
+function bookingFor(item){const n=Number(item.people);if(!Number.isInteger(n)||n<1||n>148)return null;return{name:"Prenotazione ("+n+(n===1?" persona)":" persone)"),price:Math.ceil(n/5)*0.5};}
 function reportReader(req, res, next) {
   if (["admin", "resocontista"].includes(req.user.role)) return next();
   roleDenied(res);
