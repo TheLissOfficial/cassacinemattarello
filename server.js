@@ -1003,6 +1003,19 @@ app.patch("/api/admin/users/:id", auth, adminOnly, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+app.patch("/api/admin/users/:id/password",auth,adminOnly,async(req,res,next)=>{
+ try{
+  const id=Number(req.params.id),password=String(req.body.newPassword||"");
+  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Account non valido."});
+  if(password.length<12)return res.status(400).json({error:"La nuova password deve avere almeno 12 caratteri."});
+  const hash=await bcrypt.hash(password,12);
+  const r=await pool.query("UPDATE app_users SET password_hash=$2 WHERE id=$1 RETURNING id",[id,hash]);
+  if(!r.rowCount)return res.status(404).json({error:"Account non trovato."});
+  await pool.query("DELETE FROM user_sessions WHERE user_id=$1",[id]);
+  res.json({ok:true});
+ }catch(err){next(err);}
+});
+
 app.delete("/api/admin/users/:id",auth,adminOnly,async(req,res,next)=>{
  try{
   const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Account non valido."});

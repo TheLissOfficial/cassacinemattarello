@@ -515,7 +515,7 @@ async function refreshAdmin() {
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
     <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
-    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-danger" data-delete-user="${u.id}">Elimina</button></span></div>`).join("");
+    <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}" data-username="${esc(u.username)}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}">Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
     ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</div>`).join("");
@@ -590,7 +590,22 @@ $("warehouseList").addEventListener("click", async e => {
     await refreshWarehouse();
   } catch (err) { alert(err.message); }
 });
+let passwordUserId = null;
+$("cancelPasswordChange").onclick = () => { $("passwordModal").classList.add("hidden"); $("newPasswordA").value = ""; $("newPasswordB").value = ""; passwordUserId = null; };
+$("passwordForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = $("newPasswordA").value, b = $("newPasswordB").value;
+  if (a.length < 12) return alert("La nuova password deve avere almeno 12 caratteri.");
+  if (a !== b) return alert("Le due password non coincidono.");
+  try {
+    await api(`/api/admin/users/${passwordUserId}/password`, { method:"PATCH", body:JSON.stringify({ newPassword:a }) });
+    $("cancelPasswordChange").onclick();
+    alert("Password aggiornata. L’utente dovrà accedere di nuovo.");
+  } catch (err) { alert(err.message); }
+});
 $("adminUsers").addEventListener("click", async e => {
+  const passwordButton=e.target.closest("button[data-password-user]");
+  if(passwordButton){passwordUserId=passwordButton.dataset.passwordUser;$("passwordUserLabel").textContent=passwordButton.dataset.username||"";$("newPasswordA").value="";$("newPasswordB").value="";$("passwordModal").classList.remove("hidden");$("newPasswordA").focus();return;}
   const del=e.target.closest("button[data-delete-user]");
   if(del){if(!confirm("Eliminare definitivamente questo account? Se ha attività nello storico, il sistema impedirà l’eliminazione."))return;try{await api(`/api/admin/users/${del.dataset.deleteUser}`,{method:"DELETE"});await refreshAdmin();}catch(err){alert(err.message);}return;}
   const b = e.target.closest("button[data-user-id]");
