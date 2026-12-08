@@ -123,6 +123,14 @@ async function initDb() {
       role TEXT NOT NULL,
       logged_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      id BIGSERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      succeeded BOOLEAN NOT NULL,
+      attempted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_login_attempts_at ON login_attempts(attempted_at DESC);
     CREATE INDEX IF NOT EXISTS idx_access_logs_logged_in_at ON access_logs(logged_in_at DESC);
     CREATE TABLE IF NOT EXISTS cash_sessions (
       id BIGSERIAL PRIMARY KEY,
@@ -319,7 +327,11 @@ app.post("/api/login", loginLimiter, async (req, res, next) => {
     const r = await pool.query("SELECT * FROM app_users WHERE username=$1 AND active=TRUE", [username]);
     const user = r.rows[0];
     const valid = user ? await bcrypt.compare(password, user.password_hash) : await bcrypt.hash(password, 10).then(() => false);
-    if (!valid) return res.status(401).json({ error: "Credenziali non valide." });
+    if (!valid) {
+      await pool.query("INSERT INTO login_attempts(username,succeeded) VALUES($1,FALSE)", [username]);
+      return res.status(401).json({ error: "Credenziali non valide." });
+    }
+    await pool.query("INSERT INTO login_attempts(username,succeeded) VALUES($1,TRUE)", [username]);
     const token = crypto.randomBytes(32).toString("base64url");
     await pool.query("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')", [sha256(token), user.id]);
     res.cookie("cinematta_session", token, cookieOptions);
@@ -328,6 +340,29 @@ app.post("/api/login", loginLimiter, async (req, res, next) => {
 });
 
 
+app.get("/api/admin/login-attempts", auth, adminOnly, async (req, res, next) => {
+  try { const r=await pool.query("SELECT username,succeeded,attempted_at FROM login_attempts ORDER BY attempted_at DESC,id DESC LIMIT 500"); res.json({attempts:r.rows}); }
+  catch(err){next(err);}
+});
+app.get("/api/admin/login-attempts.csv", auth, adminOnly, async (req,res,next)=>{
+  try {
+    const r=await pool.query("SELECT username,succeeded,attempted_at FROM login_attempts ORDER BY attempted_at DESC,id DESC");
+    const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+    const rows=[["Nome utente","Esito","Data e ora"],...r.rows.map(x=>[x.username,x.succeeded?"Riuscito":"Fallito",new Date(x.attempted_at).toISOString()])];
+    res.setHeader("Content-Type","text/csv; charset=utf-8"); res.setHeader("Content-Disposition",'attachment; filename="tentativi-accesso.csv"');
+    res.send("\\uFEFF"+rows.map(row=>row.map(q).join(";")).join("\\r\\n"));
+  } catch(err){next(err);}
+});
+app.get("/api/admin/login-attempts.pdf", auth, adminOnly, async (req,res,next)=>{
+  try {
+    const r=await pool.query("SELECT username,succeeded,attempted_at FROM login_attempts ORDER BY attempted_at DESC,id DESC");
+    const doc=new PDFDocument({size:"A4",layout:"landscape",margin:36,info:{Title:"Tentativi di accesso"}});
+    res.setHeader("Content-Type","application/pdf"); res.setHeader("Content-Disposition",'attachment; filename="tentativi-accesso.pdf"'); doc.pipe(res);
+    doc.fontSize(18).text("Tentativi di accesso"); doc.moveDown().fontSize(9);
+    for(const x of r.rows){if(doc.y>540)doc.addPage();const dt=new Intl.DateTimeFormat("it-IT",{dateStyle:"short",timeStyle:"medium",timeZone:"Europe/Rome"}).format(new Date(x.attempted_at));doc.text(x.username+" · "+(x.succeeded?"Riuscito":"Fallito")+" · "+dt);}
+    if(!r.rowCount)doc.text("Nessun tentativo registrato."); doc.end();
+  } catch(err){next(err);}
+});
 app.post("/api/app-open", auth, async (req, res, next) => {
   try {
     await pool.query("INSERT INTO access_logs(user_id,username,role) VALUES($1,$2,$3)", [req.user.id, req.user.username, req.user.role]);
