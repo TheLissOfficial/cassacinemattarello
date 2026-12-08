@@ -116,6 +116,14 @@ async function initDb() {
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS access_logs (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT REFERENCES app_users(id) ON DELETE SET NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL,
+      logged_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_access_logs_logged_in_at ON access_logs(logged_in_at DESC);
     CREATE TABLE IF NOT EXISTS cash_sessions (
       id BIGSERIAL PRIMARY KEY,
       opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -314,8 +322,57 @@ app.post("/api/login", loginLimiter, async (req, res, next) => {
     if (!valid) return res.status(401).json({ error: "Credenziali non valide." });
     const token = crypto.randomBytes(32).toString("base64url");
     await pool.query("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')", [sha256(token), user.id]);
+    await pool.query("INSERT INTO access_logs(user_id,username,role) VALUES($1,$2,$3)", [user.id, user.username, user.role]);
     res.cookie("cinematta_session", token, cookieOptions);
     res.json({ token, user: { username: user.username, role: user.role } });
+  } catch (err) { next(err); }
+});
+
+
+app.get("/api/admin/access-logs", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT id, username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC LIMIT 300");
+    res.json({ logs: r.rows });
+  } catch (err) { next(err); }
+});
+app.get("/api/admin/access-logs.csv", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC");
+    const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+    const rows = [["Utente","Ruolo","Data e ora accesso"]];
+    r.rows.forEach(x => rows.push([x.username, x.role, new Date(x.logged_in_at).toISOString()]));
+    const csv = "\\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\\r\\n");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="registro-accessi.csv"');
+    res.send(csv);
+  } catch (err) { next(err); }
+});
+app.get("/api/admin/access-logs.pdf", auth, adminOnly, async (req, res, next) => {
+  try {
+    const r = await pool.query("SELECT username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC");
+    const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 36, info: { Title: "Registro accessi - Cinematta POS", Author: "Cinematta POS" } });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'attachment; filename="registro-accessi.pdf"');
+    doc.pipe(res);
+    const dateText = value => new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "medium", timeZone: "Europe/Rome" }).format(new Date(value));
+    const drawHeader = () => {
+      doc.fontSize(18).fillColor("#172B46").text("Registro accessi - Cinematta POS");
+      doc.moveDown(0.35).fontSize(9).fillColor("#667085").text("Utente · Ruolo · Data e ora (Europe/Rome)");
+      doc.moveDown(0.7);
+      doc.fontSize(9).fillColor("#172B46");
+    };
+    drawHeader();
+    if (!r.rowCount) doc.fillColor("#667085").text("Nessun accesso registrato.");
+    for (const row of r.rows) {
+      if (doc.y > 520) { doc.addPage(); drawHeader(); }
+      doc.fillColor("#172B46").text(row.username, 36, doc.y, { continued: true, width: 150 });
+      doc.text(row.role, 190, doc.y, { continued: true, width: 110 });
+      doc.text(dateText(row.logged_in_at), 310, doc.y);
+      doc.moveDown(0.35);
+      doc.strokeColor("#E4E7EC").moveTo(36, doc.y).lineTo(806, doc.y).stroke();
+      doc.moveDown(0.35);
+    }
+    doc.end();
   } catch (err) { next(err); }
 });
 
