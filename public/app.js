@@ -592,14 +592,14 @@ async function loadAccessLogs() {
   const panel = $("accessLogsPanel");
   const list = $("accessLogsList");
   panel.classList.remove("hidden");
-  list.innerHTML = '<div class="muted">Caricamento registro accessi…</div>';
+  list.innerHTML = '<div class="muted">Caricamento registro aperture…</div>';
   try {
     const data = await api("/api/admin/access-logs");
     list.innerHTML = data.logs.length ? data.logs.map(log => `
       <div class="admin-row access-log-row">
         <span><b>${esc(log.username)}</b> · ${esc(log.role)}<br><small>${new Date(log.logged_in_at).toLocaleString("it-IT")}</small></span>
-      </div>`).join("") : '<div class="muted">Nessun accesso registrato.</div>';
-    $("showAccessLogs").textContent = "Aggiorna registro accessi";
+      </div>`).join("") : '<div class="muted">Nessuna apertura registrata.</div>';
+    $("showAccessLogs").textContent = "Aggiorna registro aperture";
   } catch (err) {
     list.innerHTML = '<div class="error-msg">' + esc(err.message) + '</div>';
   }
@@ -616,7 +616,7 @@ async function downloadAccessLogs(format) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "registro-accessi." + format;
+    link.download = "registro-aperture." + format;
     document.body.appendChild(link);
     link.click();
     link.remove();
