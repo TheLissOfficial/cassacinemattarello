@@ -331,13 +331,18 @@ app.post("/api/login", loginLimiter, async (req, res, next) => {
     if (!valid) return res.status(401).json({ error: "Credenziali non valide." });
     const token = crypto.randomBytes(32).toString("base64url");
     await pool.query("INSERT INTO user_sessions(token_hash,user_id,expires_at) VALUES($1,$2,NOW()+INTERVAL '7 days')", [sha256(token), user.id]);
-    await pool.query("INSERT INTO access_logs(user_id,username,role) VALUES($1,$2,$3)", [user.id, user.username, user.role]);
     res.cookie("cinematta_session", token, cookieOptions);
     res.json({ token, user: { username: user.username, role: user.role } });
   } catch (err) { next(err); }
 });
 
 
+app.post("/api/app-open", auth, async (req, res, next) => {
+  try {
+    await pool.query("INSERT INTO access_logs(user_id,username,role) VALUES($1,$2,$3)", [req.user.id, req.user.username, req.user.role]);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
 app.get("/api/admin/access-logs", auth, adminOnly, async (req, res, next) => {
   try {
     const r = await pool.query("SELECT id, username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC LIMIT 300");
@@ -348,7 +353,7 @@ app.get("/api/admin/access-logs.csv", auth, adminOnly, async (req, res, next) =>
   try {
     const r = await pool.query("SELECT username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC");
     const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
-    const rows = [["Utente","Ruolo","Data e ora accesso"]];
+    const rows = [["Utente","Ruolo","Data e ora apertura programma"]];
     r.rows.forEach(x => rows.push([x.username, x.role, new Date(x.logged_in_at).toISOString()]));
     const csv = "\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\r\n");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -359,14 +364,14 @@ app.get("/api/admin/access-logs.csv", auth, adminOnly, async (req, res, next) =>
 app.get("/api/admin/access-logs.pdf", auth, adminOnly, async (req, res, next) => {
   try {
     const r = await pool.query("SELECT username, role, logged_in_at FROM access_logs ORDER BY logged_in_at DESC, id DESC");
-    const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 36, info: { Title: "Registro accessi - Cinematta POS", Author: "Cinematta POS" } });
+    const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 36, info: { Title: "Registro aperture programma - Cinematta POS", Author: "Cinematta POS" } });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", 'attachment; filename="registro-accessi.pdf"');
     doc.pipe(res);
     const dateText = value => new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "medium", timeZone: "Europe/Rome" }).format(new Date(value));
     const drawHeader = () => {
-      doc.fontSize(18).fillColor("#172B46").text("Registro accessi - Cinematta POS");
-      doc.moveDown(0.35).fontSize(9).fillColor("#667085").text("Utente · Ruolo · Data e ora (Europe/Rome)");
+      doc.fontSize(18).fillColor("#172B46").text("Registro aperture programma - Cinematta POS");
+      doc.moveDown(0.35).fontSize(9).fillColor("#667085").text("Utente · Ruolo · Data e ora apertura (Europe/Rome)");
       doc.moveDown(0.7);
       doc.fontSize(9).fillColor("#172B46");
     };
