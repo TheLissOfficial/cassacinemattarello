@@ -185,3 +185,9 @@ body.warehouse-view #posContainer, body.warehouse-view #closeAdmin, body.warehou
 .cart-table th, .cart-table td { white-space:nowrap; }
 .cart-table td:first-child, .cart-table th:first-child { white-space:normal; }
 .cart-table th, .cart-table td { padding:8px 4px; }
+
+
+/* Registro accessi amministratore */
+.access-logs-panel { margin-top:10px; padding:10px; background:#0f1521; border:1px solid #222d42; border-radius:6px; }
+.access-log-downloads { margin-bottom:10px; }
+.access-log-row small { color:#aab4c3; }
