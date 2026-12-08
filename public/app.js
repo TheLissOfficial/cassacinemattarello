@@ -597,52 +597,8 @@ async function refreshAdmin() {
     <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}" data-username="${esc(u.username)}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
-    <span><button class="btn-action" data-admin-sales="${c.id}">Transazioni</button> ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</span></div>
-    <div id="admin-sales-${c.id}" class="sale-list hidden"></div>`).join("");
+    ${c.closed_at ? `<button class="btn-danger" data-delete-admin-cash="${c.id}">Elimina cassa</button>` : `<button class="btn-danger" data-cash-id="${c.id}">Chiudi cassa</button>`}</div>`).join("");
 }
-$("adminCashSessions").addEventListener("click", async e => {
-  const toggle = e.target.closest("button[data-admin-sales]");
-  const cancel = e.target.closest("button[data-admin-void-sale]");
-  const savePay = e.target.closest("button[data-admin-save-payment]");
-  if (savePay) {
-    const select = savePay.parentElement.querySelector("[data-admin-payment-method]");
-    try {
-      await api(`/api/admin/sales/${savePay.dataset.adminSavePayment}/payment-method`, { method:"PATCH", body:JSON.stringify({ paymentMethod:select.value }) });
-      await refreshAdmin();
-      alert("Modalità di pagamento aggiornata.");
-    } catch (err) { alert(err.message); }
-    return;
-  }
-  if (toggle) {
-    const id = toggle.dataset.adminSales;
-    const box = $("admin-sales-" + id);
-    box.classList.toggle("hidden");
-    if (box.classList.contains("hidden")) return;
-    box.textContent = "Caricamento transazioni...";
-    try {
-      const data = await api("/api/reports/" + id + "/sales");
-      box.innerHTML = data.sales.length ? data.sales.map(x => `
-        <div class="sale-row${x.voided_at ? ' sale-voided' : ''}">
-          <span><b>${new Date(x.created_at).toLocaleString("it-IT")} · Vendita #${x.id}</b> · ${esc(x.username)} · <span class="pay-badge pay-${esc(x.payment_method)}">${esc(x.payment_method)}</span> · ${money(x.total)}${x.voided_at ? ' <span class="void-badge">ANNULLATA</span>' : ''}
-          <br><small>${esc(x.items || "")}${x.void_reason ? " · Motivo: " + esc(x.void_reason) : ""}</small></span>
-          ${x.voided_at || x.payment_method === "Staff" ? "" : `${x.payment_method !== "Staff" ? `<select data-admin-payment-method="${x.id}" aria-label="Modalità pagamento"><option value="Contanti" ${x.payment_method==="Contanti"?"selected":""}>Contanti</option><option value="POS" ${x.payment_method==="POS"?"selected":""}>POS</option></select><button class="btn-action" data-admin-save-payment="${x.id}">Salva pagamento</button>` : ""}<button class="btn-danger" data-admin-void-sale="${x.id}">Annulla transazione</button>`}
-        </div>`).join("") : "Nessuna transazione.";
-    } catch (err) { box.textContent = err.message; }
-    return;
-  }
-  if (cancel) {
-    const id = cancel.dataset.adminVoidSale;
-    if (!confirm("Annullare la transazione #" + id + "? Verrà esclusa dagli incassi e le quantità vendute torneranno in magazzino.")) return;
-    const reason = askVoidReason();
-    if (!reason) return;
-    try {
-      await api("/api/sales/" + id + "/void", {method:"POST", body:JSON.stringify({reason})});
-      await refreshAdmin();
-      await refreshCash();
-      alert("Transazione annullata.");
-    } catch (err) { alert(err.message); }
-  }
-});
 $("newUserForm").addEventListener("submit", async e => {
   e.preventDefault();
   try {
