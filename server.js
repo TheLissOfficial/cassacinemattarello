@@ -341,7 +341,7 @@ app.get("/api/admin/access-logs.csv", auth, adminOnly, async (req, res, next) =>
     const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
     const rows = [["Utente","Ruolo","Data e ora accesso"]];
     r.rows.forEach(x => rows.push([x.username, x.role, new Date(x.logged_in_at).toISOString()]));
-    const csv = "\\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\\r\\n");
+    const csv = "\uFEFF" + rows.map(row => row.map(quote).join(";")).join("\r\n");
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="registro-accessi.csv"');
     res.send(csv);
