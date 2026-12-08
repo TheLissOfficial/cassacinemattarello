@@ -593,7 +593,7 @@ async function refreshAdmin() {
   if (currentUser.role === "magazziniere") return; // account e storico casse sono solo per gli admin
   const [usersData, cashData] = await Promise.all([api("/api/admin/users"), api("/api/admin/cash-sessions")]);
   $("adminUsers").innerHTML = usersData.users.map(u => `
-    <div class="admin-row user-row${u.active ? "" : " suspended"}"><span class="user-cell"><i class="avatar">${esc(String(u.username || "?").charAt(0).toUpperCase())}</i><b>${esc(u.username)}</b><em class="pill role-pill">${esc(roleLabel(u.role))}</em><em class="pill ${u.active ? "pill-ok" : "pill-off"}">${u.active ? "Attivo" : "Disattivato"}</em></span>
+    <div class="admin-row"><span><b>${esc(u.username)}</b> · ${esc(roleLabel(u.role))} · ${u.active ? "Attivo" : "Disattivato"}</span>
     <span><button class="btn-danger" data-user-id="${u.id}" data-active="${u.active ? "false":"true"}">${u.active ? "Disattiva":"Riattiva"}</button> <button class="btn-action" data-password-user="${u.id}" data-username="${esc(u.username)}">Cambia password</button> <button class="btn-danger" data-delete-user="${u.id}" ${u.active ? "disabled title=\"Disattiva prima l’account\"":""}>Elimina</button></span></div>`).join("");
   $("adminCashSessions").innerHTML = cashData.cashSessions.map(c => `
     <div class="admin-row"><span><b>Cassa #${c.daily_number} - ${new Date(c.opened_at).toLocaleDateString("it-IT")}</b> · ${c.closed_at ? "Chiusa" : "Aperta"} · Aperta da: ${esc(c.opened_by_name || "Non registrato")} · Chiusa da: ${esc(c.closed_by_name || "—")} · ${money(c.revenue)} · ${c.transactions} transazioni</span>
