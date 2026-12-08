@@ -95,6 +95,15 @@
         <div id="accessLogsList" class="admin-list"></div>
       </div>
       </div>
+      <h4>Tentativi di accesso</h4>
+      <button id="showLoginAttempts" class="btn-action">Visualizza tentativi</button>
+      <div id="loginAttemptsPanel" class="access-logs-panel hidden">
+        <div class="modal-buttons access-log-downloads">
+          <button id="downloadLoginAttemptsCsv" class="btn-action">Scarica CSV completo</button>
+          <button id="downloadLoginAttemptsPdf" class="btn-action">Scarica PDF completo</button>
+        </div>
+        <div id="loginAttemptsList" class="admin-list"></div>
+      </div>
       <h4>Magazzino</h4>
       <form id="newProductForm" class="new-product-form">
         <input id="newProductCode" placeholder="Codice / barcode" required maxlength="40" autocomplete="off">
