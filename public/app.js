@@ -587,6 +587,45 @@ $("submitExpiredProduct").onclick = async () => {
     showError("Segnalazione inviata. Il magazzino e il totale della cassa non sono stati modificati.");
   } catch (err) { showError(err.message); }
 };
+async function loadAccessLogs() {
+  const panel = $("accessLogsPanel");
+  const list = $("accessLogsList");
+  panel.classList.remove("hidden");
+  list.innerHTML = '<div class="muted">Caricamento registro accessi…</div>';
+  try {
+    const data = await api("/api/admin/access-logs");
+    list.innerHTML = data.logs.length ? data.logs.map(log => `
+      <div class="admin-row access-log-row">
+        <span><b>${esc(log.username)}</b> · ${esc(log.role)}<br><small>${new Date(log.logged_in_at).toLocaleString("it-IT")}</small></span>
+      </div>`).join("") : '<div class="muted">Nessun accesso registrato.</div>';
+    $("showAccessLogs").textContent = "Aggiorna registro accessi";
+  } catch (err) {
+    list.innerHTML = '<div class="error-msg">' + esc(err.message) + '</div>';
+  }
+}
+async function downloadAccessLogs(format) {
+  try {
+    const response = await fetch(API_BASE + "/api/admin/access-logs." + format, { headers: authToken ? { Authorization: "Bearer " + authToken } : {} });
+    if (!response.ok) {
+      let message = "Download non riuscito.";
+      try { message = (await response.json()).error || message; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "registro-accessi." + format;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) { alert(err.message); }
+}
+$("showAccessLogs").addEventListener("click", loadAccessLogs);
+$("downloadAccessLogsCsv").addEventListener("click", () => downloadAccessLogs("csv"));
+$("downloadAccessLogsPdf").addEventListener("click", () => downloadAccessLogs("pdf"));
+
 async function refreshAdmin() {
   await refreshWarehouse();
   await refreshExpiredProductReports();
