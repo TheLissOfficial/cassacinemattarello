@@ -509,6 +509,19 @@ $("submitExpiredProduct").onclick = async () => {
     showError("Segnalazione inviata. Il magazzino e il totale della cassa non sono stati modificati.");
   } catch (err) { showError(err.message); }
 };
+async function loadLoginAttempts() {
+ const panel=$("loginAttemptsPanel"),list=$("loginAttemptsList");panel.classList.remove("hidden");list.innerHTML='<div class="muted">Caricamento…</div>';
+ try{const data=await api("/api/admin/login-attempts");list.innerHTML=data.attempts.length?data.attempts.map(x=>`<div class="admin-row access-log-row"><span><b>${esc(x.username)}</b> · ${x.succeeded?"Riuscito":"Fallito"}<br><small>${new Date(x.attempted_at).toLocaleString("it-IT")}</small></span></div>`).join(""):'<div class="muted">Nessun tentativo registrato.</div>';}
+ catch(err){list.innerHTML='<div class="error-msg">'+esc(err.message)+'</div>';}
+}
+async function downloadLoginAttempts(format){
+ try{const r=await fetch(API_BASE+"/api/admin/login-attempts."+format,{headers:authToken?{Authorization:"Bearer "+authToken}:{}});if(!r.ok)throw new Error("Download non riuscito.");const blob=await r.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="tentativi-accesso."+format;document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);}
+ catch(err){alert(err.message);}
+}
+$("showLoginAttempts").addEventListener("click",loadLoginAttempts);
+$("downloadLoginAttemptsCsv").addEventListener("click",()=>downloadLoginAttempts("csv"));
+$("downloadLoginAttemptsPdf").addEventListener("click",()=>downloadLoginAttempts("pdf"));
+
 async function loadAccessLogs() {
   const panel = $("accessLogsPanel");
   const list = $("accessLogsList");
