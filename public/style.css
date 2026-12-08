@@ -252,3 +252,59 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 /* Prenotazione: tessera fissa in prima posizione */
 .product-btn.booking-btn { border-color:#00d4d4; background:linear-gradient(160deg,#16243a,#10303a); }
 .product-btn.booking-btn .product-category { color:#00d4d4; }
+
+/* ===== Pannello admin: restyling ===== */
+.admin-modal { width:min(1040px,100%); border:1px solid #2a3552; border-radius:18px; background:linear-gradient(180deg,#151c2d 0%,#10162a 100%); box-shadow:0 24px 70px rgba(0,0,0,.65), 0 0 0 1px rgba(255,42,122,.25); padding:0 26px 26px; }
+.admin-heading { position:sticky; top:0; z-index:5; margin:0 -26px 16px; padding:18px 26px; background:linear-gradient(90deg,rgba(255,42,122,.16),rgba(0,210,211,.08)),#141a28; border-bottom:1px solid #2a3552; border-radius:18px 18px 0 0; backdrop-filter:blur(6px); }
+.admin-heading h3 { color:#fff; font-size:1.35rem; letter-spacing:.2px; display:flex; align-items:center; gap:10px; }
+.admin-heading h3::before { content:"⚙"; display:inline-grid; place-items:center; width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#ff2a7a,#ff6b3d); font-size:1.05rem; }
+.admin-heading .btn-danger { padding:8px 16px; }
+.admin-current-account { display:inline-flex; align-items:center; gap:8px; padding:7px 14px; margin-bottom:14px; border-radius:999px; background:#0f1521; border:1px solid #222d42; color:#c8d3ea; font-size:.82rem; }
+.admin-current-account::before { content:""; width:8px; height:8px; border-radius:50%; background:#2ed573; box-shadow:0 0 8px #2ed573; }
+#adminRankingExportActions { margin-bottom:14px; }
+#adminRankingExportActions .btn-action { background:rgba(0,210,211,.12); color:#4de3e4; border:1px solid rgba(0,210,211,.4); }
+
+.adm-card { background:#121a2b; border:1px solid #222d42; border-radius:14px; padding:6px 18px 18px; margin:0 0 16px; box-shadow:0 2px 0 rgba(255,255,255,.02) inset; }
+.admin-modal .adm-card h4 { display:flex; align-items:center; gap:10px; margin:14px 0 14px; padding-bottom:10px; border-bottom:1px solid #222d42; color:#e9eefc; font-size:1.02rem; letter-spacing:.2px; }
+.adm-ico { font-style:normal; display:inline-grid; place-items:center; width:30px; height:30px; border-radius:9px; background:rgba(0,210,211,.12); border:1px solid rgba(0,210,211,.3); font-size:.95rem; }
+.adm-expired .adm-ico { background:rgba(255,168,0,.12); border-color:rgba(255,168,0,.35); }
+.adm-stock .adm-ico { background:rgba(138,99,255,.14); border-color:rgba(138,99,255,.4); }
+
+/* campi */
+.admin-modal input, .admin-modal select { background:#0d1322; border:1px solid #2a3552; border-radius:9px; color:#fff; padding:10px 12px; transition:border-color .15s, box-shadow .15s; }
+.admin-modal input:focus, .admin-modal select:focus { outline:none; border-color:#00d2d3; box-shadow:0 0 0 3px rgba(0,210,211,.18); }
+.new-user-form, .new-product-form { padding:12px; background:#0d1322; border:1px dashed #2a3552; border-radius:12px; }
+
+/* gerarchia pulsanti: solo l'azione principale è piena */
+.admin-modal button { border-radius:9px; font-weight:700; transition:transform .08s, filter .15s, background .15s; }
+.admin-modal button:active { transform:scale(.97); }
+.admin-modal .btn-action { background:rgba(255,42,122,.12); color:#ff7aa9; border:1px solid rgba(255,42,122,.38); }
+.admin-modal .btn-action:hover { background:rgba(255,42,122,.22); }
+.admin-modal .new-user-form button, .admin-modal .new-product-form button, #reportExpiredProductAdmin { background:linear-gradient(135deg,#ff2a7a,#ff5a3d); color:#fff; border:0; box-shadow:0 6px 16px rgba(255,42,122,.3); }
+.admin-modal .btn-danger { background:transparent; color:#ff5d7d; border:1px solid rgba(255,93,125,.45); }
+.admin-modal .btn-danger:hover { background:rgba(255,93,125,.14); }
+.admin-heading .btn-danger { background:#1c2538; color:#fff; border:1px solid #2e3d59; }
+.admin-modal .btn-success { background:rgba(46,213,115,.16); color:#46e68a; border:1px solid rgba(46,213,115,.45); }
+
+/* righe */
+.admin-row { background:#0d1322; border:1px solid #1f2a40; border-radius:12px; padding:11px 14px; transition:border-color .15s, background .15s; }
+.admin-row:hover { border-color:#34456b; background:#101830; }
+.user-cell { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.avatar { display:inline-grid; place-items:center; width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,#8a63ff,#00d2d3); color:#fff; font-style:normal; font-weight:800; flex:none; }
+.pill { font-style:normal; font-size:.72rem; font-weight:700; padding:3px 10px; border-radius:999px; letter-spacing:.3px; border:1px solid transparent; }
+.role-pill { background:rgba(138,99,255,.16); color:#b7a0ff; border-color:rgba(138,99,255,.4); }
+.pill-ok { background:rgba(46,213,115,.14); color:#46e68a; border-color:rgba(46,213,115,.4); }
+.pill-off { background:rgba(255,93,125,.12); color:#ff8aa0; border-color:rgba(255,93,125,.4); }
+.warehouse-summary { display:inline-block; padding:6px 14px; margin:0 0 8px; border-radius:999px; background:#0d1322; border:1px solid #222d42; color:#c8d3ea; font-size:.82rem; }
+.warehouse-hint { padding:10px 14px; margin-bottom:12px; border-left:3px solid #00d2d3; background:rgba(0,210,211,.06); border-radius:0 10px 10px 0; line-height:1.45; }
+.stock-badge { box-shadow:0 0 0 1px rgba(255,255,255,.04) inset; }
+.admin-modal ::-webkit-scrollbar { width:10px; }
+.admin-modal ::-webkit-scrollbar-thumb { background:#2e3d59; border-radius:6px; border:2px solid #141a28; }
+@media(max-width:640px) {
+  .admin-modal { padding:0 12px 14px; border-radius:14px; }
+  .admin-heading { margin:0 -12px 12px; padding:12px; border-radius:14px 14px 0 0; }
+  .admin-heading h3 { font-size:1.05rem; }
+  .admin-heading h3::before { width:28px; height:28px; }
+  .adm-card { padding:4px 12px 14px; border-radius:12px; }
+  .user-cell { gap:8px; }
+}
