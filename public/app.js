@@ -42,6 +42,7 @@ async function start() {
   try {
     const me = await api("/api/me");
     currentUser = me.user;
+    await api("/api/app-open", { method:"POST", body:"{}" });
     $("loginOverlay").classList.add("hidden");
     const warehouseOnly = currentUser.role === "magazziniere";
     document.body.classList.toggle("warehouse-view", warehouseOnly);
