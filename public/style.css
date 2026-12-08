@@ -252,3 +252,9 @@ body.warehouse-view #reportExpiredProductAdmin { display:none !important; }
 /* Prenotazione: tessera fissa in prima posizione */
 .product-btn.booking-btn { border-color:#00d4d4; background:linear-gradient(160deg,#16243a,#10303a); }
 .product-btn.booking-btn .product-category { color:#00d4d4; }
+
+
+/* Registro accessi amministratore */
+.access-logs-panel { margin-top:10px; padding:10px; background:#0f1521; border:1px solid #222d42; border-radius:6px; }
+.access-log-downloads { margin-bottom:10px; }
+.access-log-row small { color:#aab4c3; }
