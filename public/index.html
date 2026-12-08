@@ -69,6 +69,15 @@
         <button class="btn-action">Crea account</button>
       </form>
       <div id="adminUsers" class="admin-list"></div>
+      <h4>Registro accessi</h4>
+      <button id="showAccessLogs" class="btn-action">Visualizza registro accessi</button>
+      <div id="accessLogsPanel" class="access-logs-panel hidden">
+        <div class="modal-buttons access-log-downloads">
+          <button id="downloadAccessLogsCsv" class="btn-action">Scarica CSV completo</button>
+          <button id="downloadAccessLogsPdf" class="btn-action">Scarica PDF completo</button>
+        </div>
+        <div id="accessLogsList" class="admin-list"></div>
+      </div>
       </div>
       <h4>Magazzino</h4>
       <form id="newProductForm" class="new-product-form">
